@@ -5,3 +5,5 @@ dist/
 transcripciones/
 asistente.conf
 claves.env
+website/asistente-app/config.php
+website/deploy/*.zip
