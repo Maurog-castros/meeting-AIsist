@@ -67,7 +67,7 @@ En macOS se usa `Cmd` en lugar de `Ctrl` (salvo `Ctrl+←/→`).
 - Requiere un modelo con visión en el gateway (`VISION_MODEL`). En macOS pide el permiso de *Grabación de pantalla*.
 
 ## 💼 Modo entrevista
-- Pulsa **⚙ Configuración** y pega la **descripción del cargo** y tu **CV** (o cárgalo desde .txt, .md o .pdf). Ahí también defines el largo máximo de la respuesta (120–1500 caracteres), el formato (lista de puntos o texto continuo) e instrucciones personales. Se guarda en `userData/parakeet-context.json`.
+- Pulsa **⚙ Configuración** y pega la **descripción del cargo** y tu **CV** (o cárgalo desde .txt, .md o .pdf). Ahí también defines el largo máximo de la respuesta (120–1500 caracteres), el formato (guion completo, guion + viñetas o viñetas), el método STAR, muletillas (con guion completo), el tono (simple, formal, técnico o cercano) e instrucciones personales — las mismas opciones que la versión web. Se guarda en `userData/parakeet-context.json`.
 - 🖥 escucha al entrevistador. Al terminar cada frase, la puerta de voz detecta si es una pregunta y propone una respuesta oral, natural y en primera persona, alineada al cargo y respaldada por el CV, sin inventar experiencia. Si no es pregunta, no responde.
 - **Auto respuesta** responde cada pregunta sola; si la desactivas, pide la respuesta con **Responder** (`Ctrl+Shift+Enter`).
 - **Mis preguntas**: si 🎙 está activo, también explica brevemente lo que preguntas tú.

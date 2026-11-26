@@ -6,6 +6,7 @@ const {
   limitResponse,
   normalizeResponseChars,
   normalizeResponseFormat,
+  normalizeResponseTone,
   normalizeResponseInstructions,
   buildPracticeQuestionPrompt,
   buildPracticeEvaluationPrompt,
@@ -31,7 +32,8 @@ test('el prompt incorpora tono y límite elegidos', () => {
 });
 
 test('normaliza formato e instrucciones del usuario', () => {
-  assert.equal(normalizeResponseFormat('paragraph'), 'paragraph');
+  assert.equal(normalizeResponseFormat('paragraph'), 'full');
+  assert.equal(normalizeResponseFormat('script'), 'script');
   assert.equal(normalizeResponseFormat('formato-inventado'), 'bullets');
   assert.equal(normalizeResponseInstructions('  Responde con ejemplos  '), 'Responde con ejemplos');
   assert.equal(normalizeResponseInstructions('x'.repeat(4200)).length, 4000);
@@ -49,6 +51,30 @@ test('el prompt respeta bullets o texto continuo', () => {
   assert.match(paragraph, /texto continuo/);
   assert.match(paragraph, /No uses viñetas/);
   assert.match(paragraph, /Incluye un ejemplo concreto/);
+});
+
+test('guion + viñetas, STAR, muletillas y tono', () => {
+  const script = buildSystem({ responseFormat: 'script', responseStar: true, responseTone: 'technical' });
+  assert.match(script, /frase inicial natural/);
+  assert.match(script, /\*\*Situación:\*\*/);
+  assert.match(script, /Tono técnico/);
+  assert.doesNotMatch(script, /MULETILLAS/); // solo con guion completo
+
+  const full = buildSystem({ responseFormat: 'full', responseStar: true, responseFiller: true });
+  assert.match(full, /guion completo para leer palabra por palabra/);
+  assert.match(full, /Situación → Tarea → Acción → Resultado/);
+  assert.match(full, /MULETILLAS/);
+
+  assert.equal(normalizeResponseTone('formal'), 'simple');
+  assert.equal(normalizeResponseTone('friendly'), 'friendly');
+});
+
+test('ignora cortesías y no menciona el CV', () => {
+  const prompt = buildSystem({ cv: '' });
+  assert.match(prompt, /PASO 1 — DECIDE/);
+  assert.match(prompt, /se escucha bien/);
+  assert.match(prompt, /NUNCA menciones el CV/);
+  assert.doesNotMatch(prompt, /no afirmes experiencia concreta/);
 });
 
 test('la práctica evita repetir preguntas y usa el contexto', () => {

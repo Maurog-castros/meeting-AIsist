@@ -67,7 +67,10 @@ let context = {
   cv: '',
   jd: '',
   responseChars: 500,
-  responseFormat: 'bullets',
+  responseFormat: 'bullets', // 'full' | 'script' | 'bullets'
+  responseTone: 'simple',   // 'simple' | 'professional' | 'technical' | 'friendly'
+  responseStar: false,      // STAR structure for experience questions
+  responseFiller: false,    // filler words (full script only)
   responseInstructions: '', // interview mode
   meetingInstructions: '',
   classInstructions: '',
@@ -137,6 +140,9 @@ function reloadContextIfEdited() {
 function normalizeContext() {
   context.responseChars = llm.normalizeResponseChars(context.responseChars);
   context.responseFormat = llm.normalizeResponseFormat(context.responseFormat);
+  context.responseTone = llm.normalizeResponseTone(context.responseTone);
+  context.responseStar = context.responseStar === true;
+  context.responseFiller = context.responseFiller === true;
   context.responseInstructions = llm.normalizeResponseInstructions(context.responseInstructions);
   context.meetingInstructions = llm.normalizeResponseInstructions(context.meetingInstructions);
   context.classInstructions = llm.normalizeResponseInstructions(context.classInstructions);
@@ -816,6 +822,9 @@ ipcMain.handle('save-context', (_e, data) => {
     jd: String(data && data.jd || ''),
     responseChars: llm.normalizeResponseChars(data && data.responseChars),
     responseFormat: llm.normalizeResponseFormat(data && data.responseFormat),
+    responseTone: llm.normalizeResponseTone(data && data.responseTone),
+    responseStar: data && data.responseStar === true,
+    responseFiller: data && data.responseFiller === true,
     responseInstructions: llm.normalizeResponseInstructions(data && data.responseInstructions),
     meetingInstructions: llm.normalizeResponseInstructions(data && data.meetingInstructions),
     classInstructions: llm.normalizeResponseInstructions(data && data.classInstructions),
@@ -833,6 +842,9 @@ ipcMain.handle('save-context', (_e, data) => {
     documentCount: context.meetingDocuments.length,
     responseChars: context.responseChars,
     responseFormat: context.responseFormat,
+    responseTone: context.responseTone,
+    responseStar: context.responseStar,
+    responseFiller: context.responseFiller,
     shareInterfaceVisible: context.shareInterfaceVisible,
   };
 });

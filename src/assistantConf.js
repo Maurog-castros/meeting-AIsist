@@ -26,6 +26,19 @@ const SECTIONS = {
 };
 const DOC_SECTION = 'documento';
 
+// formato: "guion" (para leer tal cual) | "guion + viñetas" | "viñetas".
+// "parrafo" / "texto continuo" are the older names of "guion".
+function formatIn(v) {
+  const t = strip(v).replace(/\s+/g, ' ');
+  if (/^(p|texto)/.test(t)) return 'full';
+  if (/guion/.test(t)) return /vinet|punto/.test(t) ? 'script' : 'full';
+  if (/^(vinet|lista|punto)/.test(t)) return 'bullets';
+  return null;
+}
+const FORMAT_OUT = { full: 'guion', script: 'guion + viñetas', bullets: 'viñetas' };
+const TONE_IN = { simple: 'simple', formal: 'professional', profesional: 'professional', tecnico: 'technical', cercano: 'friendly' };
+const TONE_OUT = { simple: 'simple', professional: 'formal', technical: 'tecnico', friendly: 'cercano' };
+
 const YES = /^(si|sí|true|1|yes|on)$/i;
 const NO = /^(no|false|0|off)$/i;
 
@@ -63,7 +76,24 @@ function parseKey(out, warnings, key, value, lineNo) {
     }
     case 'nombre': out.userName = v; break;
     case 'caracteres': out.responseChars = v; break;
-    case 'formato': out.responseFormat = /^p/i.test(strip(v)) ? 'paragraph' : 'bullets'; break;
+    case 'formato': {
+      const f = formatIn(v);
+      if (f) out.responseFormat = f; else warnings.push(`línea ${lineNo}: formato desconocido "${v}"`);
+      break;
+    }
+    case 'tono': {
+      const t = TONE_IN[strip(v)];
+      if (t) out.responseTone = t; else warnings.push(`línea ${lineNo}: tono desconocido "${v}"`);
+      break;
+    }
+    case 'metodo_star':
+    case 'muletillas': {
+      const key = k === 'metodo_star' ? 'responseStar' : 'responseFiller';
+      if (YES.test(v)) out[key] = true;
+      else if (NO.test(v)) out[key] = false;
+      else warnings.push(`línea ${lineNo}: usa "si" o "no" en ${k}`);
+      break;
+    }
     case 'mostrar_en_pantalla_compartida':
       if (YES.test(v)) out.shareInterfaceVisible = true;
       else if (NO.test(v)) out.shareInterfaceVisible = false;
@@ -114,13 +144,17 @@ function serialize(ctx) {
     '# asistente.conf · configuración de ParakeetAI',
     '# La app lo lee al abrirse y lo reescribe cuando guardas en ⚙ Configuración.',
     '# Puedes editarlo a mano con la app cerrada (o reabre ⚙ Configuración para recargarlo).',
-    '# Valores: modo = entrevista | reunion | clase · formato = viñetas | parrafo · si/no.',
+    '# Valores: modo = entrevista | reunion | clase · formato = guion | guion + viñetas | viñetas',
+    '#          tono = simple | formal | tecnico | cercano · si/no.',
     '# Los textos largos van bajo su [seccion], tal cual, hasta la siguiente [seccion].',
     '',
     `modo = ${MODE_OUT[c.mode] || 'entrevista'}`,
     `nombre = ${one(c.userName)}`,
     `caracteres = ${one(c.responseChars)}`,
-    `formato = ${c.responseFormat === 'paragraph' ? 'parrafo' : 'viñetas'}`,
+    `formato = ${FORMAT_OUT[c.responseFormat === 'paragraph' ? 'full' : c.responseFormat] || 'viñetas'}`,
+    `tono = ${TONE_OUT[c.responseTone] || 'simple'}`,
+    `metodo_star = ${c.responseStar === true ? 'si' : 'no'}`,
+    `muletillas = ${c.responseFiller === true ? 'si' : 'no'}`,
     `mostrar_en_pantalla_compartida = ${c.shareInterfaceVisible === true ? 'si' : 'no'}`,
     `transparencia = ${one(c.transparency || 0)}`,
     `carpeta_transcripciones = ${one(c.logDir)}`,

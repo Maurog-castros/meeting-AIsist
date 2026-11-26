@@ -311,13 +311,13 @@ function formatAnswer(target, text) {
     if (pre) { code.push(raw.replace(/\s+$/, '')); pre.textContent = code.join('\n'); continue; }
     const line = raw.trim();
     if (!line) continue;
-    const bullet = line.match(/^(?:[•●▪*]|-(?=\s))\s*(.*)$/);
+    const bullet = line.match(/^(?:[•●▪]|[*-](?=\s))\s*(.*)$/);
     if (bullet) {
       if (!ul) { ul = document.createElement('ul'); target.appendChild(ul); }
-      const li = document.createElement('li'); li.textContent = bullet[1]; ul.appendChild(li);
+      const li = document.createElement('li'); mdInline(li, bullet[1]); ul.appendChild(li);
     } else {
       ul = null;
-      const p = document.createElement('p'); p.textContent = line; target.appendChild(p);
+      const p = document.createElement('p'); mdInline(p, line); target.appendChild(p);
     }
   }
 }
@@ -1608,8 +1608,13 @@ el('settings').onclick = async () => {
   el('cv').value = c.cv || '';
   el('jd').value = c.jd || '';
   el('responseChars').value = c.responseChars || 500;
-  const responseFormat = c.responseFormat === 'paragraph' ? 'paragraph' : 'bullets';
+  const responseFormat = c.responseFormat === 'paragraph' ? 'full'
+    : ['full', 'script', 'bullets'].includes(c.responseFormat) ? c.responseFormat : 'bullets';
   document.querySelector(`input[name="responseFormat"][value="${responseFormat}"]`).checked = true;
+  el('responseStar').checked = c.responseStar === true;
+  el('responseFiller').checked = c.responseFiller === true;
+  el('responseTone').value = c.responseTone || 'simple';
+  syncStyleControls();
   // One instructions field per mode; the textarea edits the current one.
   instructionsDraft = { interview: c.responseInstructions || '', meeting: c.meetingInstructions || '', class: c.classInstructions || '' };
   el('responseInstructions').value = instructionsDraft[appMode] || '';
@@ -1630,6 +1635,20 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && !el('ctxPanel').hidden) { ev.preventDefault(); closeCtxPanel(); }
 });
 const INSTRUCTIONS_FOR = { interview: 'entrevistas', meeting: 'reuniones', class: 'clases' };
+// Filler words only make sense in a full script; length presets set the number.
+function syncStyleControls() {
+  const full = document.querySelector('input[name="responseFormat"]:checked').value === 'full';
+  el('responseFiller').disabled = !full;
+  el('responseFillerLabel').classList.toggle('disabled', !full);
+  const chars = Number(el('responseChars').value);
+  document.querySelectorAll('.length-presets [data-chars]').forEach((b) => b.classList.toggle('on', Number(b.dataset.chars) === chars));
+}
+document.querySelectorAll('input[name="responseFormat"]').forEach((r) => r.addEventListener('change', syncStyleControls));
+el('responseChars').addEventListener('input', syncStyleControls);
+document.querySelectorAll('.length-presets [data-chars]').forEach((b) => b.addEventListener('click', () => {
+  el('responseChars').value = b.dataset.chars;
+  syncStyleControls();
+}));
 let instructionsDraft = { interview: '', meeting: '', class: '' };
 el('ctxSave').onclick = async () => {
   const charsInput = el('responseChars');
@@ -1643,6 +1662,9 @@ el('ctxSave').onclick = async () => {
     jd: el('jd').value,
     responseChars: charsInput.value,
     responseFormat: document.querySelector('input[name="responseFormat"]:checked').value,
+    responseTone: el('responseTone').value,
+    responseStar: el('responseStar').checked,
+    responseFiller: el('responseFiller').checked && !el('responseFiller').disabled,
     responseInstructions: instructionsDraft.interview,
     meetingInstructions: instructionsDraft.meeting,
     classInstructions: instructionsDraft.class,
@@ -1657,7 +1679,7 @@ el('ctxSave').onclick = async () => {
     el('ctxInfo').textContent = 'No se pudo guardar.';
     return;
   }
-  const formatLabel = r.responseFormat === 'paragraph' ? 'texto continuo' : 'lista de puntos';
+  const formatLabel = { full: 'guion completo', script: 'guion + viñetas', bullets: 'viñetas' }[r.responseFormat] || 'viñetas';
   el('ctxInfo').className = 'ok';
   el('ctxInfo').textContent = isMeeting() ? '✓ Guardado' : '✓ Guardado · ' + r.responseChars + ' caracteres · ' + formatLabel;
   if (!running && !statusEl.classList.contains('err')) setStatus('Listo — pulsa 🖥 para escuchar');
