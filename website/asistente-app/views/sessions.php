@@ -39,10 +39,13 @@ $card = function (array $s) use ($ctx): string {
       <div class="s-foot">
         <?php if ($s['status'] === 'ready'): ?>
           <div><div class="state"><i class="dot dot-green"></i>Lista para iniciar</div><div class="sub">Sin uso aún</div></div>
-          <button class="btn" data-action="start-session" data-id="<?= (int) $s['id'] ?>">Iniciar sesión</button>
+          <a class="btn" href="/call.php?id=<?= (int) $s['id'] ?>">Iniciar sesión</a>
         <?php elseif ($s['status'] === 'live'): ?>
           <div><div class="state"><i class="dot dot-live"></i>En curso</div><div class="sub" data-since="<?= strtotime($s['started_at']) ?>">&nbsp;</div></div>
-          <button class="btn btn-danger" data-action="end-session" data-id="<?= (int) $s['id'] ?>">Finalizar</button>
+          <div class="btn-pair">
+            <button class="btn btn-danger" data-action="end-session" data-id="<?= (int) $s['id'] ?>">Finalizar</button>
+            <a class="btn" href="/call.php?id=<?= (int) $s['id'] ?>">Reanudar</a>
+          </div>
         <?php else: ?>
           <div><div class="state"><i class="dot dot-grey"></i>Finalizada</div>
             <div class="sub"><?= h(fmt_duration((int) $s['duration_sec'])) ?> <span class="sep">•</span> <?= $s['is_free'] ? 'Sesión gratis' : 'Sesión de plan' ?></div></div>

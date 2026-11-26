@@ -17,5 +17,8 @@ if (!$session) {
     header('Location: /');
     exit;
 }
+$st = $ctx['db']->prepare('SELECT role, content, meta, created_at FROM call_messages WHERE session_id = ? ORDER BY id');
+$st->execute([$session['id']]);
+$messages = $st->fetchAll();
 $view = 'transcript';
 require dirname(__DIR__) . '/asistente-app/views/app.php';

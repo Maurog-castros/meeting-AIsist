@@ -1,6 +1,7 @@
 <?php
 // JSON API for the dashboard. POST only, same-origin, CSRF token in X-CSRF-Token header.
 require dirname(__DIR__) . '/asistente-app/bootstrap.php';
+require dirname(__DIR__) . '/asistente-app/ai.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -74,11 +75,14 @@ switch ($action) {
 
     case 'start_session':
         $s = $ownSession((int) ($in['id'] ?? 0));
+        if ($s['status'] === 'live') {
+            out(['ok' => true, 'started_at' => strtotime($s['started_at'])]);
+        }
         if ($s['status'] !== 'ready') {
-            out(['error' => 'La sesión ya fue iniciada'], 409);
+            out(['error' => 'La sesión ya finalizó'], 409);
         }
         $pdo->prepare("UPDATE call_sessions SET status = 'live', started_at = NOW() WHERE id = ?")->execute([$s['id']]);
-        out(['ok' => true]);
+        out(['ok' => true, 'started_at' => time()]);
 
     case 'end_session':
         $s = $ownSession((int) ($in['id'] ?? 0));
@@ -122,8 +126,11 @@ switch ($action) {
             out(['error' => 'No se pudo guardar el archivo'], 500);
         }
         $name = mb_substr(basename(str_replace('\\', '/', $f['name'])), 0, 255);
-        $pdo->prepare('INSERT INTO user_files (user_id, kind, original_name, stored_name, mime, size_bytes) VALUES (?, ?, ?, ?, ?, ?)')
-            ->execute([$uid, $kind, $name, $stored, $mime, (int) $f['size']]);
+        $text = $ext === 'pdf'
+            ? mb_substr(trim((string) ($in['text'] ?? '')), 0, 200000)
+            : extract_text(uploads_dir() . '/' . $stored, $ext);
+        $pdo->prepare('INSERT INTO user_files (user_id, kind, original_name, stored_name, mime, size_bytes, text_content) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$uid, $kind, $name, $stored, $mime, (int) $f['size'], $text !== '' ? $text : null]);
         out(['ok' => true, 'id' => (int) $pdo->lastInsertId()]);
 
     case 'delete_file':
@@ -136,6 +143,94 @@ switch ($action) {
         $pdo->prepare('DELETE FROM user_files WHERE id = ?')->execute([$f['id']]);
         @unlink(uploads_dir() . '/' . basename(trim($f['stored_name'])));
         out(['ok' => true]);
+
+    case 'stt_config':
+        // The browser opens the realtime STT WebSocket itself (shared hosting
+        // can't proxy WebSockets), so it needs the gateway token.
+        $token = (string) cfg('stt_token', '');
+        if ($token === '') {
+            out(['error' => 'Falta stt_token en config.php del servidor'], 503);
+        }
+        out([
+            'ok'    => true,
+            'url'   => rtrim((string) cfg('stt_url', 'wss://stt.iamiko.cl/v1/listen'), '/'),
+            'token' => $token,
+            'model' => (string) cfg('stt_model', 'nova-2'),
+        ]);
+
+    case 'models':
+        $g = gateway();
+        $models = $_SESSION['models_cache'] ?? null;
+        if (!$models && $g['token'] !== '') {
+            $ch = curl_init($g['base'] . '/models');
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_HTTPHEADER => ['X-Iamiko-Token: ' . $g['token']]]);
+            $j = json_decode((string) curl_exec($ch), true);
+            curl_close($ch);
+            $models = array_values(array_filter(array_map(fn($m) => is_array($m) ? ($m['id'] ?? $m['name'] ?? null) : $m, $j['data'] ?? $j['models'] ?? [])));
+            if ($models) $_SESSION['models_cache'] = $models;
+        }
+        out(['ok' => true, 'default' => $g['model'], 'models' => $models ?: [$g['model']]]);
+
+    case 'log_messages':
+        $s = $ownSession((int) ($in['id'] ?? 0));
+        $st = $pdo->prepare('SELECT default_prefs FROM users WHERE id = ?');
+        $st->execute([$uid]);
+        if (!session_prefs($s, $st->fetchColumn() ?: null)['save_transcript']) {
+            out(['ok' => true, 'saved' => 0]);
+        }
+        $ins = $pdo->prepare('INSERT INTO call_messages (session_id, role, content, meta) VALUES (?, ?, ?, ?)');
+        $n = 0;
+        foreach (array_slice((array) ($in['items'] ?? []), 0, 50) as $it) {
+            $role = $it['role'] ?? '';
+            $content = trim((string) ($it['content'] ?? ''));
+            if (!in_array($role, ['interviewer', 'you', 'question', 'answer', 'chat'], true) || $content === '') continue;
+            $ins->execute([$s['id'], $role, mb_substr($content, 0, 20000), mb_substr((string) ($it['meta'] ?? ''), 0, 40) ?: null]);
+            $n++;
+        }
+        out(['ok' => true, 'saved' => $n]);
+
+    case 'save_prefs':
+        $s = $ownSession((int) ($in['id'] ?? 0));
+        $st = $pdo->prepare('SELECT default_prefs FROM users WHERE id = ?');
+        $st->execute([$uid]);
+        $p = clean_prefs((array) ($in['prefs'] ?? []), session_prefs($s, $st->fetchColumn() ?: null));
+        $pdo->prepare('UPDATE call_sessions SET prefs = ? WHERE id = ?')->execute([json_encode($p), $s['id']]);
+        out(['ok' => true, 'prefs' => $p]);
+
+    case 'set_default_prefs':
+        $p = clean_prefs((array) ($in['prefs'] ?? []));
+        $keep = array_intersect_key($p, array_flip(['format', 'length', 'tone', 'star', 'filler', 'auto_answer', 'save_transcript', 'model', 'text_size', 'theme', 'opacity']));
+        $pdo->prepare('UPDATE users SET default_prefs = ? WHERE id = ?')->execute([json_encode($keep), $uid]);
+        out(['ok' => true]);
+
+    case 'update_session':
+        $s = $ownSession((int) ($in['id'] ?? 0));
+        $company = trim((string) ($in['company'] ?? $s['company']));
+        if ($company === '') {
+            out(['error' => 'La empresa es obligatoria'], 422);
+        }
+        $kind = in_array($in['kind'] ?? '', ['interview', 'regular', 'mock'], true) ? $in['kind'] : $s['kind'];
+        if ($kind === 'mock' && $s['kind'] !== 'mock' && $s['status'] !== 'ready') {
+            out(['error' => 'Una llamada iniciada ya no puede convertirse en práctica'], 409);
+        }
+        $resume = array_key_exists('resume_file_id', $in) ? ((int) $in['resume_file_id'] ?: null) : $s['resume_file_id'];
+        if ($resume) {
+            $st = $pdo->prepare("SELECT id FROM user_files WHERE id = ? AND user_id = ? AND kind = 'resume'");
+            $st->execute([$resume, $uid]);
+            $resume = $st->fetchColumn() ? $resume : null;
+        }
+        $st = $pdo->prepare('SELECT default_prefs FROM users WHERE id = ?');
+        $st->execute([$uid]);
+        $p = clean_prefs((array) ($in['prefs'] ?? []), session_prefs($s, $st->fetchColumn() ?: null));
+        $lang = ($in['language'] ?? $s['language']) === 'en' ? 'en' : 'es';
+        $pdo->prepare('UPDATE call_sessions SET kind = ?, company = ?, role = ?, notes = ?, resume_file_id = ?, language = ?, prefs = ? WHERE id = ?')
+            ->execute([
+                $kind, mb_substr($company, 0, 120),
+                mb_substr(trim((string) ($in['role'] ?? $s['role'])), 0, 160) ?: null,
+                mb_substr(trim((string) ($in['notes'] ?? $s['notes'])), 0, 4000) ?: null,
+                $resume, $lang, json_encode($p), $s['id'],
+            ]);
+        out(['ok' => true, 'prefs' => $p]);
 
     default:
         out(['error' => 'Acción desconocida'], 400);

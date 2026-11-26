@@ -33,12 +33,28 @@ $dot = ['ready' => 'dot-green', 'live' => 'dot-live', 'ended' => 'dot-grey'][$s[
 
 <section class="panel">
   <h2>Transcripción</h2>
-  <?php if (!empty($s['transcript'])): ?>
+  <?php if (!empty($messages)): ?>
+    <div class="msgs">
+      <?php $q = null; foreach ($messages as $m): ?>
+        <?php if ($m['role'] === 'question') { $q = $m['content']; continue; } ?>
+        <?php if ($m['role'] === 'answer'): ?>
+          <div class="msg msg-ai"><b><?= icon('sparkles', 15) ?> <?= h($q ?: 'Respuesta sugerida') ?></b><div class="pre"><?= h($m['content']) ?></div><small><?= h($m['meta'] ?: 'Respuesta') ?> · <?= h(date('H:i', strtotime($m['created_at']))) ?></small></div>
+          <?php $q = null; ?>
+        <?php else: ?>
+          <div class="msg <?= $m['role'] === 'interviewer' ? 'msg-them' : 'msg-you' ?>">
+            <p><?= h($m['content']) ?></p>
+            <small><?= ['interviewer' => 'Entrevistador', 'you' => 'Tú', 'chat' => 'Tú (chat)'][$m['role']] ?> · <?= h(date('H:i', strtotime($m['created_at']))) ?></small>
+          </div>
+        <?php endif; ?>
+      <?php endforeach; ?>
+    </div>
+  <?php elseif (!empty($s['transcript'])): ?>
     <div class="pre transcript"><?= h($s['transcript']) ?></div>
   <?php else: ?>
     <div class="empty empty-sm">
       <div class="empty-ico"><?= icon('transcript', 24) ?></div>
-      <p class="muted">La transcripción aparecerá aquí cuando uses esta sesión desde la app de escritorio con tu clave de licencia.</p>
+      <p class="muted">La transcripción aparecerá aquí cuando inicies esta sesión con la opción «Guardar transcripción» activa.</p>
+      <?php if ($s['status'] !== 'ended'): ?><a class="btn" href="/call.php?id=<?= (int) $s['id'] ?>">Iniciar sesión</a><?php endif; ?>
     </div>
   <?php endif; ?>
 </section>

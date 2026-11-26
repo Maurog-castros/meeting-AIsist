@@ -174,6 +174,20 @@
   $$('[data-collapse]').forEach((b) => b.addEventListener('click', () => b.closest('.group').classList.toggle('collapsed')));
 
   // ---------- uploads ----------
+  // PDF text is extracted here (pdf.js) so the AI can use the CV as context.
+  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+  async function pdfText(file) {
+    const pdfjs = await import(PDFJS + 'pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pages = [];
+    for (let i = 1; i <= Math.min(doc.numPages, 40); i++) {
+      const c = await (await doc.getPage(i)).getTextContent();
+      pages.push(c.items.map((it) => it.str + (it.hasEOL ? '\n' : ' ')).join(''));
+    }
+    return pages.join('\n\n').replace(/[ \t]+\n/g, '\n').trim();
+  }
+
   async function upload(file, kind) {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) { toast('El archivo supera 10 MB', true); return; }
@@ -181,6 +195,10 @@
     fd.append('file', file);
     fd.append('kind', kind);
     toast('Subiendo ' + file.name + '…');
+    if (/\.pdf$/i.test(file.name)) {
+      try { fd.append('text', await pdfText(file)); }
+      catch (err) { console.warn('pdf text', err); toast('No se pudo leer el texto del PDF; se sube igual', true); }
+    }
     try { await api('upload_file', fd, true); location.reload(); }
     catch (err) { toast(err.message, true); }
   }
