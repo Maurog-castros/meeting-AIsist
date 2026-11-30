@@ -201,3 +201,11 @@ test('normalizeUserName e isReplyText', () => {
   assert.ok(llm.isReplyText('💬 Respuesta:\n• Hola'));
   assert.ok(!llm.isReplyText('💡 Idea: algo'));
 });
+
+test('personal instructions win on bullet format but not on inventing data', () => {
+  const prompt = buildSystem({ responseInstructions: 'Entre 3 y 5 viñetas.' });
+  assert.match(prompt, /mandan sobre las reglas de FORMATO/);
+  assert.match(prompt, /\[tu dato\]/);
+  assert.match(prompt, /No repitas un logro/);
+  assert.match(prompt, /hablando de sí mismo/);
+});

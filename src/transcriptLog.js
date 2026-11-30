@@ -3,7 +3,23 @@
 // live notes, plus the meeting summary when there is one) so it can be
 // reviewed later.
 
+const { isEcho } = require('./renderer/question');
+
 const WHO_LABEL = { them: 'Entrevistador', me: 'Yo' };
+const ECHO_WINDOW_MS = 45000;
+
+// The microphone also picks up the other side through the speakers: a "Yo"
+// line whose words mostly repeat what they said within ~45 s is that echo.
+// Lines without a time are kept (nothing to compare against).
+function dropEchoes(transcript) {
+  return transcript.filter((t) => {
+    if (t.who !== 'me' || !t.time) return true;
+    const near = transcript
+      .filter((o) => o.who === 'them' && o.time && Math.abs(o.time - t.time) <= ECHO_WINDOW_MS)
+      .map((o) => o.text).join(' ');
+    return !isEcho(t.text, near);
+  });
+}
 const MEETING_WHO_LABEL = { them: 'Otros', me: 'Yo' };
 const CLASS_WHO_LABEL = { them: 'Clase', me: 'Yo' };
 const HEADER = { interview: 'Entrevista', meeting: 'Reunión', class: 'Clase' };
@@ -27,14 +43,17 @@ function buildTranscriptLog(session) {
   const meeting = mode !== 'interview'; // meeting or class: live notes
   const who = mode === 'class' ? CLASS_WHO_LABEL : meeting ? MEETING_WHO_LABEL : WHO_LABEL;
   const summary = String(session && session.summary || '').trim();
-  const transcript = (Array.isArray(session && session.transcript) ? session.transcript : [])
+  const transcript = dropEchoes((Array.isArray(session && session.transcript) ? session.transcript : [])
     .map((t) => ({
       who: t.who === 'me' ? 'me' : 'them',
       text: String(t.text || '').trim(),
       translation: String(t.translation || '').trim(), // Chinese mode: Spanish translation
       time: toDate(t.time),
     }))
-    .filter((t) => t.text);
+    .filter((t) => t.text));
+  const events = (Array.isArray(session && session.events) ? session.events : [])
+    .map((e) => ({ text: String(e && e.text || '').replace(/\s+/g, ' ').trim(), time: toDate(e && e.time) }))
+    .filter((e) => e.text);
   const answers = (Array.isArray(session && session.answers) ? session.answers : [])
     .map((a) => ({
       who: a.who === 'me' ? 'me' : 'them',
@@ -87,6 +106,11 @@ function buildTranscriptLog(session) {
     }
     lines.push('');
   }
+  if (events.length) {
+    lines.push('## Incidencias', '');
+    for (const e of events) lines.push(`- [${hms(e.time)}] ${e.text}`);
+    lines.push('');
+  }
   return lines.join('\n');
 }
 
@@ -121,4 +145,4 @@ function parseTranscriptLog(md, baseDate) {
   return { mode, transcript: transcript.filter((t) => t.text) };
 }
 
-module.exports = { buildTranscriptLog, logFileName, parseTranscriptLog };
+module.exports = { buildTranscriptLog, logFileName, parseTranscriptLog, dropEchoes };

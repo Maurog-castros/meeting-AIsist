@@ -60,3 +60,19 @@ test('log lists screenshots with relative image links', () => {
   assert.match(md, /- \[15:00:05\] !\[captura\]\(captura_15-00-05\.jpg\) — ejercicio/);
   assert.match(md, /\(captura\)/);
 });
+
+test('log drops microphone echo of the interviewer and lists incidents', () => {
+  const md = buildTranscriptLog({
+    transcript: [
+      { who: 'them', text: '¿Me entiendes? Yo veo la operación del holding completo.', time: '2026-11-30T11:36:58' },
+      { who: 'me', text: '¿entiendes? yo veo la operación del holding', time: '2026-11-30T11:36:59' },
+      { who: 'me', text: 'Sí, trabajé con Kubernetes en producción varios años.', time: '2026-11-30T11:37:20' },
+    ],
+    answers: [],
+    events: [{ text: 'Conexión perdida (entrevistador, código 1006); reintentando en 2 s', time: '2026-11-30T11:38:58' }],
+  });
+  assert.doesNotMatch(md, /\*\* ¿entiendes\? yo veo/);
+  assert.match(md, /Yo:\*\* Sí, trabajé con Kubernetes/);
+  assert.match(md, /yo 1\)/);
+  assert.match(md, /## Incidencias\n\n- \[11:38:58\] Conexión perdida/);
+});

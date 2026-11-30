@@ -60,7 +60,17 @@ const sources = { them: null, me: null }; // active audio pipelines
 
 // --- status pill ---
 // kind: true/'err' for errors, 'busy' while generating, falsy otherwise.
+// Errors and reconnections also go to the session log ("## Incidencias"):
+// the pill only shows the latest one, so they were lost after the call.
+let events = []; // [{time: Date, text}]
+function logEvent(text) {
+  const last = events[events.length - 1];
+  if (last && last.text === text && Date.now() - last.time < 60000) return;
+  events.push({ time: new Date(), text: String(text) });
+  try { if (bubbles.length || answers.length) scheduleSessionLog(); } catch (_) {} // early startup: not declared yet
+}
 function setStatus(msg, kind) {
+  if (kind === true || kind === 'err') logEvent(msg);
   statusEl.textContent = msg;
   statusEl.title = msg;
   statusEl.classList.toggle('err', kind === true || kind === 'err');
@@ -295,7 +305,7 @@ function limitChars(text) {
 // are not cut either: the prompt already bounds them.
 const answerText = (a) => (a.mode === 'screenshot' ? String(a.text || '').trim()
   : isMeeting() && window.Notes.isReply(a.text) ? window.Notes.replyBody(a.text)
-  : limitChars(a.text));
+  : limitChars(window.Question.tidyAnswer(a.text)));
 const isMeetingReply = (a) => a.mode === 'reply' || (isMeeting() && window.Notes.isReply(a.text));
 // Paragraph lines -> <p>, "• "/"- " lines -> one <ul> per run of bullets,
 // ``` fenced blocks -> <pre> (code from screenshot answers).
@@ -710,8 +720,10 @@ function wireConn(who) {
       dropInterim(who);
       closeBubble(who);
       answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
+      logEvent('Conexión perdida (' + name + ', código ' + code + '); reintentando en ' + Math.round(delay / 1000) + ' s');
       setStatus('Reconectando ' + name + '… (' + code + ', ' + Math.round(delay / 1000) + ' s)', 'busy');
     } else {
+      logEvent('Reconectado (' + name + ')');
       setStatus(who === 'them' ? idleStatus() : 'Micrófono reconectado');
     }
   };
@@ -1370,7 +1382,8 @@ function sessionSnapshot() {
   const screenshots = shots.filter((x) => x.file).map((x) => ({ file: x.file, prompt: x.prompt || '', time: x.time.toISOString() }));
   if (!transcript.length && !done.length && !screenshots.length) return null;
   const times = [...transcript, ...done, ...screenshots].map((x) => x.time).filter(Boolean).sort();
-  return { mode: appMode, startedAt: times[0], transcript, answers: done, screenshots };
+  const evs = events.map((e) => ({ time: e.time.toISOString(), text: e.text }));
+  return { mode: appMode, startedAt: times[0], transcript, answers: done, screenshots, events: evs };
 }
 // Main keeps the latest snapshot and autosaves it (periodically and on quit).
 let logTimer = null;
@@ -1409,6 +1422,7 @@ async function clearAll() {
   chipsEl.replaceChildren();
   answers = []; view = -1; renderAnswer();
   shots = [];
+  events = [];
   configureGateway(true); // forget previous turns on the gateway too
   if (saved) setStatus('Log guardado: ' + saved.split(/[\\/]/).pop());
   else if (!statusEl.classList.contains('err')) setStatus(running ? idleStatus() : 'Limpio');

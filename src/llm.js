@@ -204,6 +204,8 @@ function buildInstructions(context, role) {
       'Recibes la transcripcion de lo que dice el ENTREVISTADOR.',
       '',
       'PASO 1 — DECIDE: mira SOLO la última intervención. ¿Es una pregunta o un pedido que el candidato deba responder (ej: "cuéntame…", "¿cómo harías…?", "explícame…")? Si NO lo es — saludos, cortesías, "¿me escuchas?", "se escucha bien", confirmaciones, comentarios, frases cortadas — responde EXACTAMENTE "—" y nada más. Ante la duda, "—".',
+      '- También "—" cuando el entrevistador está explicando, contando contexto o hablando de sí mismo, de la empresa o del cargo sin pedirme nada.',
+      '- También "—" si la frase llega cortada o mal transcrita y no se entiende qué preguntan: no adivines.',
       '',
       'TAREA: si la ultima intervencion es una pregunta o pide algo que el candidato deba responder,',
       `redacta una respuesta oral natural de hasta ${responseChars} caracteres, incluyendo espacios.`,
@@ -212,12 +214,15 @@ function buildInstructions(context, role) {
       ...formatRules,
       '- Varía el inicio y evita repetir "Yo" o "En mi experiencia" mecánicamente.',
       '- Alineada a las FUNCIONES DEL CARGO y respaldada por el CV cuando aplique.',
+      '- Si el entrevistador ya describió el cargo, el equipo o la tecnología (ej. "todo es GCP"), eso manda sobre la DESCRIPCION DEL CARGO cargada: no hables de tecnologías o equipos que él descartó.',
+      '- No repitas un logro, cifra o proyecto que ya usaste en respuestas anteriores de esta entrevista: elige otra experiencia del CV o menciónalo en una frase ("como te comenté…").',
     ];
   return [
     ...header,
     '- Concreta y natural. Sin relleno, preámbulos, jerga corporativa ni datos inventados.',
     `- Límite estricto: ${responseChars} caracteres. Termina la idea antes de alcanzar el límite.`,
     '- NUNCA inventes empresas, proyectos, cifras, porcentajes ni tecnologías que no aparezcan en el CV.',
+    '- NUNCA inventes datos personales del candidato (pretensión de renta, disponibilidad o fecha de ingreso, nombres de personas con quienes habló): escribe "[tu dato]" para que el candidato lo complete.',
     hasCv || candidate
       ? null
       : '- No hay CV: responde igual en primera persona con un enfoque general y creíble (cómo lo abordo, qué priorizo), sin inventar empresas, nombres de proyectos ni cifras.',
@@ -225,7 +230,11 @@ function buildInstructions(context, role) {
     responseInstructions ? '' : null,
     responseInstructions ? '=== INSTRUCCIONES PERSONALES DEL CANDIDATO ===' : null,
     responseInstructions || null,
-    responseInstructions ? 'Aplica estas instrucciones sin contradecir las reglas anteriores ni inventar datos.' : null,
+    responseInstructions ? [
+      'Aplica estas instrucciones. En cantidad de viñetas, largo de cada viñeta y estructura (STAR, X-Y-Z) mandan sobre las reglas de FORMATO anteriores.',
+      'No mandan sobre el límite de caracteres ni sobre la prohibición de inventar: si permiten aproximar una cifra, hazlo solo como rango creíble sobre un logro que sí está en el CV.',
+      'Nunca pongas dos marcadores de viñeta seguidos ("• •").',
+    ].join('\n') : null,
     'Si la intervencion NO es una pregunta ni requiere respuesta, responde EXACTAMENTE con "—".',
   ].filter((line) => line !== null).join('\n');
 }

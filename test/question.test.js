@@ -97,3 +97,12 @@ test('isAskedQuestion: ignora "cómo"/"puedes" dentro de afirmaciones', () => {
   assert.ok(isAskedQuestion('O, o cuánto es el mínimo, prefiero aclararlo desde ya.'));
   assert.ok(isAskedQuestion('No sé si tienes algún viaje programado.'));
 });
+
+test('tidyAnswer collapses doubled bullets and blank lines between bullets', () => {
+  const { tidyAnswer } = require('../src/renderer/question');
+  assert.equal(
+    tidyAnswer('• Intro\n\n• • **Situación:** algo\n\n- • **Tarea:** otra'),
+    '• Intro\n• **Situación:** algo\n• **Tarea:** otra',
+  );
+  assert.equal(tidyAnswer('Frase.\n\n**Nota** sin viñeta'), 'Frase.\n\n**Nota** sin viñeta');
+});
