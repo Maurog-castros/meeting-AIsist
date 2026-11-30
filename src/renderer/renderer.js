@@ -676,17 +676,20 @@ window.api.onScreenshotDelta((reqId, text) => {
 // --- audio sources ---
 // The worklet hands over ready Int16 frames of SEND_SAMPLES (~200 ms) and a
 // level every ~100 ms: a handful of wake-ups per second instead of ~125.
-function recorderNode(ctx) {
+function recorderNode(ctx, echoGate) {
   return new AudioWorkletNode(ctx, 'recorder-worklet', {
-    processorOptions: { frameSamples: SEND_SAMPLES, levelSamples: SEND_SAMPLES / 2 },
+    numberOfInputs: echoGate ? 2 : 1,
+    processorOptions: { frameSamples: SEND_SAMPLES, levelSamples: SEND_SAMPLES / 2, echoGate },
   });
 }
+// Echo filter on the microphone (on unless localStorage.echoGate === 'off').
+const echoGateOn = () => { try { return localStorage.getItem('echoGate') !== 'off'; } catch (_) { return true; } };
 // Worklet → 200 ms Int16 frames → its gateway connection (+ level meter).
-async function startPipeline(stream, conn) {
+async function startPipeline(stream, conn, echoGate = false) {
   const ctx = new AudioContext({ sampleRate: SR });
   await ctx.audioWorklet.addModule('recorder-worklet.js');
   const src = ctx.createMediaStreamSource(stream);
-  const node = recorderNode(ctx);
+  const node = recorderNode(ctx, echoGate);
   const silent = ctx.createGain();
   silent.gain.value = 0;
   node.port.onmessage = (ev) => {
@@ -696,10 +699,28 @@ async function startPipeline(stream, conn) {
   };
   src.connect(node);
   node.connect(silent).connect(ctx.destination);
-  return { stream, ctx, src, node };
+  return { stream, ctx, src, node, echoGate, ref: null };
+}
+// Feeds the system audio (interviewer) into the microphone worklet's second
+// input, so it can mute the interviewer's voice leaking through the speakers.
+// Called whenever either source starts or stops.
+function syncEchoRef() {
+  const me = sources.me;
+  if (!me || !me.echoGate) return;
+  const them = sources.them;
+  if (them && !me.ref) {
+    try {
+      me.ref = me.ctx.createMediaStreamSource(them.stream);
+      me.ref.connect(me.node, 0, 1);
+    } catch (err) { me.ref = null; console.warn('[echo] ref', err.message || err); }
+  } else if (!them && me.ref) {
+    try { me.ref.disconnect(); } catch (_) {}
+    me.ref = null;
+  }
 }
 async function stopPipeline(p) {
   if (!p) return;
+  try { if (p.ref) p.ref.disconnect(); } catch (_) {}
   try { p.node.disconnect(); } catch (_) {}
   try { p.src.disconnect(); } catch (_) {}
   try { await p.ctx.close(); } catch (_) {}
@@ -766,7 +787,8 @@ async function startSource(who) {
     wireConn(who);
     if (who === 'them') openThem();
     else conns.me.open(sttUrl, sttKey, sttModel, sttLang, suggestMode('me'));
-    sources[who] = await startPipeline(stream, conns[who]);
+    sources[who] = await startPipeline(stream, conns[who], who === 'me' && echoGateOn());
+    syncEchoRef();
     await configureGateway(true, who);
     setSourceUi(who, true);
     updateRunning();
@@ -781,6 +803,7 @@ async function startSource(who) {
 async function stopSource(who) {
   const p = sources[who];
   sources[who] = null;
+  syncEchoRef(); // before the interviewer's tracks stop
   try { conns[who].close(); } catch (_) {}
   await stopPipeline(p);
   dropInterim(who);
