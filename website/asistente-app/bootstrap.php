@@ -138,7 +138,8 @@ function uuid4(): string
 
 /**
  * Upserts the user and makes sure they have a license.
- * Admin emails get role=admin and a lifetime license; everyone else a free one.
+ * Admin emails get role=admin and a lifetime license, lifetime_emails a lifetime
+ * license; everyone else a free one.
  * Returns the DB user id, or null when the DB is not available.
  */
 function upsert_user(array $c): ?int
@@ -165,14 +166,19 @@ function upsert_user(array $c): ?int
     }
     $uid = (int) $u['id'];
 
+    // lifetime_emails: users granted a lifetime license without being admins.
+    $isLifetime = $isAdmin
+        || in_array(strtolower($c['email']), array_map('strtolower', cfg('lifetime_emails', [])), true);
     $has = $pdo->prepare('SELECT COUNT(*) FROM licenses WHERE user_id = ?');
     $has->execute([$uid]);
-    if ((int) $has->fetchColumn() === 0) {
-        $plan = $isAdmin ? 'lifetime' : 'free';
+    $grant = $isLifetime
+        ? ((current_license($uid)['plan_code'] ?? null) !== 'lifetime' ? 'lifetime' : null)
+        : ((int) $has->fetchColumn() === 0 ? 'free' : null);
+    if ($grant) {
         $pdo->prepare(
             "INSERT INTO licenses (user_id, plan_id, license_key, status, source)
              SELECT ?, id, ?, 'active', ? FROM plans WHERE code = ?"
-        )->execute([$uid, uuid4(), $isAdmin ? 'manual' : 'trial', $plan]);
+        )->execute([$uid, uuid4(), $isLifetime ? 'manual' : 'trial', $grant]);
     }
     return $uid;
 }

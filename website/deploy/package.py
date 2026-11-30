@@ -19,7 +19,7 @@ MAP = {
     ROOT / "public": "asistente.maurocastro.cl",
 }
 SKIP_NAMES = {"config.php"}
-SKIP_DIRS = {"uploads"}
+SKIP_DIRS = {"uploads", "descargas", "transcripciones-desktop"}  # server-only data
 
 
 def main() -> None:

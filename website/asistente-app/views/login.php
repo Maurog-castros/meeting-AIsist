@@ -31,6 +31,7 @@ $errors = [
     <div class="g_id_signin" data-type="standard" data-size="large" data-theme="outline"
          data-text="signin_with" data-shape="pill" data-locale="es" data-logo_alignment="left" data-width="300"></div>
   </div>
+  <p class="muted" style="margin:22px 0 0;font-size:13px"><a href="/descargar.php" style="color:inherit">Descargar la app para Windows o Mac</a></p>
 </main>
 </body>
 </html>

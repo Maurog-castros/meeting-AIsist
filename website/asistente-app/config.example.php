@@ -22,4 +22,10 @@ return [
 
     // Emails que entran como admin con licencia vitalicia.
     'admin_emails' => ['maurog.castros@gmail.com'],
+    // Emails con licencia vitalicia sin ser admin (se otorga en su próximo login).
+    'lifetime_emails' => [],
+    // Planes que reciben iamiko_token / stt_token al iniciar sesión en la app de escritorio.
+    // 'desktop_key_plans' => ['pro', 'lifetime'],
+    // Variables extra para claves.env de la app, ej. ['DEEPGRAM_API_KEY' => '...'].
+    // 'desktop_extra_env' => [],
 ];

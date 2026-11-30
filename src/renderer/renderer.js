@@ -1125,8 +1125,12 @@ async function endMeeting() {
     // Chinese mode: wait for translations still in flight.
     await Promise.all(bubbles.filter((b) => b.tr && (b.trTimer || b.trPromise)).map((b) => translateBubble(b).catch(() => '')));
     if (!meeting) {
-      await clearAll(); // saves the session log (transcripciones/)
-      if (!statusEl.classList.contains('err')) setStatus('Entrevista terminada · log guardado en el 📚 Historial');
+      const dir = await clearAll(); // saves the session log (transcripciones/)
+      if (!statusEl.classList.contains('err')) {
+        const msg = 'Entrevista terminada · log guardado en el 📚 Historial';
+        setStatus(msg);
+        uploadEndedSession(dir, msg);
+      }
       return;
     }
     if (!(await summarizeConversation())) {
@@ -1134,8 +1138,10 @@ async function endMeeting() {
       return;
     }
     const wasClass = isClass();
-    await clearAll();
-    setStatus((wasClass ? 'Clase terminada' : 'Reunión terminada') + ' · resumen guardado en 🧠 Memoria (exporta a Word/PDF desde ahí)');
+    const dir = await clearAll();
+    const msg = (wasClass ? 'Clase terminada' : 'Reunión terminada') + ' · resumen guardado en 🧠 Memoria';
+    setStatus(msg + ' (exporta a Word/PDF desde ahí)');
+    uploadEndedSession(dir, msg);
   } finally {
     endingMeeting = false;
     btn.disabled = false;
@@ -1426,8 +1432,22 @@ async function clearAll() {
   configureGateway(true); // forget previous turns on the gateway too
   if (saved) setStatus('Log guardado: ' + saved.split(/[\\/]/).pop());
   else if (!statusEl.classList.contains('err')) setStatus(running ? idleStatus() : 'Limpio');
+  return saved;
 }
-el('clear').onclick = clearAll;
+el('clear').onclick = () => clearAll();
+
+// After "Terminar": send the saved session folder to asistente.maurocastro.cl
+// (zip, filed by the license owner's email + start time). Runs in the
+// background; only a missing license or an error is shown.
+async function uploadEndedSession(dir, doneMsg) {
+  if (!dir) return;
+  let r;
+  try { r = await window.api.uploadSession(dir); } catch (err) { r = { ok: false, error: err.message || String(err) }; }
+  if (running || !statusEl.textContent.startsWith(doneMsg)) return; // user moved on: keep their status
+  if (r && r.ok) setStatus(doneMsg + ' · transcripción enviada');
+  else if (r && r.reason === 'no-license') setStatus(doneMsg + ' · no enviada: falta la clave de licencia en ⚙ Configuración', true);
+  else if (r && !r.skipped) setStatus(doneMsg + ' · no se pudo enviar la transcripción: ' + (r.error || 'error'), true);
+}
 
 // Global shortcuts (only registered while listening) arrive from main.
 window.api.onShortcut((name) => {
@@ -1570,10 +1590,50 @@ function showKeysInfo(info, msg, kind) {
   el('keysPath').textContent = info.present ? info.path : 'Sin archivo de claves';
   el('keysPath').title = info.path;
   el('keysMsg').textContent = msg || (info.missing.length
-    ? 'Faltan ' + info.missing.join(' y ') + '. Carga el archivo claves.env que te entregaron (no lo compartas).'
+    ? 'Faltan ' + info.missing.join(' y ') + '. Inicia sesión arriba (Cuenta) o carga el archivo claves.env que te entregaron.'
     : 'Claves configuradas. Para cambiarlas, carga otro archivo claves.env.');
   el('keysMsg').className = 'hint-text' + (kind ? ' ' + kind : info.missing.length ? ' err' : '');
 }
+// Cuenta: «Iniciar sesión» opens the website in the browser; the app gets the
+// license and access keys back (main.js reloads the window when keys change).
+const ACCOUNT_HINT = 'Inicia sesión con tu cuenta de asistente.maurocastro.cl (Google): la app recibe tu licencia y las claves de acceso. Al pulsar Terminar, la transcripción de la sesión se envía a asistente.maurocastro.cl para mejorar la calidad del servicio.';
+function showAccount(info, msg, kind) {
+  if (!info) return;
+  const signed = !!info.account;
+  el('accountPath').textContent = signed ? info.account : 'Sin sesión';
+  el('accountPath').title = signed ? info.account : '';
+  el('accountLogin').hidden = signed;
+  el('accountLogout').hidden = !signed;
+  el('accountCancel').hidden = true;
+  el('accountLogin').disabled = false;
+  el('accountMsg').textContent = msg || (signed
+    ? 'Sesión iniciada: licencia asignada. Al pulsar Terminar, la transcripción se envía a asistente.maurocastro.cl para mejorar la calidad del servicio.'
+    : ACCOUNT_HINT);
+  el('accountMsg').className = 'hint-text' + (kind ? ' ' + kind : '');
+  if (info.keys) showKeysInfo(info.keys);
+}
+el('accountLogin').onclick = async () => {
+  el('accountLogin').disabled = true;
+  el('accountCancel').hidden = false;
+  el('accountMsg').textContent = 'Se abrió el navegador: inicia sesión con Google y pulsa «Conectar app de escritorio».';
+  el('accountMsg').className = 'hint-text';
+  const r = await window.api.accountLogin();
+  if (!r) return;
+  if (!r.ok) {
+    const canceled = r.error === 'cancelado';
+    showAccount(r, canceled ? undefined : 'No se pudo iniciar sesión: ' + (r.error || 'error'), canceled ? '' : 'err');
+    return;
+  }
+  showAccount(r, r.keysDenied
+    ? '✓ Sesión iniciada (' + (r.plan || 'plan') + '). Tu plan no incluye las claves de acceso: pide un plan Pro o carga un archivo de claves.'
+    : '✓ Sesión iniciada · licencia y claves asignadas' + (r.reloading ? '. Reiniciando la ventana…' : ''), r.keysDenied ? 'err' : 'ok');
+};
+el('accountCancel').onclick = () => window.api.accountCancel();
+el('accountLogout').onclick = async () => {
+  if (!confirm('¿Cerrar sesión? Se quitarán la licencia y las claves de acceso de esta app.')) return;
+  showAccount(await window.api.accountLogout(), 'Sesión cerrada. Reiniciando la ventana…');
+};
+
 el('keysImport').onclick = async () => {
   const r = await window.api.importKeys();
   if (!r || r.canceled) return;
@@ -1637,6 +1697,7 @@ el('settings').onclick = async () => {
   showTransparency(Number(c.transparency) || 0);
   showConfInfo(await window.api.confInfo());
   showKeysInfo(await window.api.keysInfo());
+  showAccount(await window.api.accountInfo());
   showLogDir(await window.api.logDirInfo(),
     'Se crea una carpeta «transcripciones» dentro de la que elijas. La sesión en curso sigue en su carpeta actual.');
   ctxInfoText();

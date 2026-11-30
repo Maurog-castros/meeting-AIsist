@@ -37,6 +37,10 @@ if ($uid && ($pdo = db())) {
     }
 }
 
+$after = (string) ($_COOKIE['asistente_after'] ?? '');
+if ($after !== '') {
+    setcookie('asistente_after', '', ['expires' => time() - 3600, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'None']);
+}
 session_regenerate_id(true);
 $_SESSION['user'] = [
     'id'      => $uid,
@@ -45,4 +49,5 @@ $_SESSION['user'] = [
     'name'    => $claims['name'] ?? null,
     'picture' => $claims['picture'] ?? null,
 ];
-header('Location: /');
+// Only back to our own desktop login page (set by desktop_login.php).
+header('Location: ' . (str_starts_with($after, '/desktop_login.php?') ? $after : '/'));

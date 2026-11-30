@@ -82,6 +82,7 @@ $titles = [
         <?php endif; ?>
       </div>
 
+      <a class="nav-item" href="/descargar.php"><?= icon('monitor') ?><span>App de escritorio</span></a>
       <a class="nav-item" href="mailto:<?= h($supportEmail) ?>?subject=<?= rawurlencode('Soporte Asistente') ?>"><?= icon('support') ?><span>Soporte</span></a>
 
       <div class="user-row">

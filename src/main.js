@@ -11,6 +11,8 @@ const sessionFiles = require('./sessionFiles');
 const history = require('./history');
 const exportDoc = require('./exportDoc');
 const assistantConf = require('./assistantConf');
+const sessionUpload = require('./sessionUpload');
+const desktopAuth = require('./desktopAuth');
 
 // --- minimal .env loader (no dependency) ---
 // Access keys come from Documents/ParakeetAI/claves.env (handed to each user
@@ -64,6 +66,8 @@ let context = {
   meetingContext: '',     // meeting mode: who/what the conversation is about
   meetingDocuments: [],   // extracted reference documents for meeting mode
   userName: '',           // meeting/class: your name, to answer questions addressed to you
+  license: '',            // license key from asistente.maurocastro.cl (uploads transcripts on Terminar)
+  account: '',            // email signed in with «Iniciar sesión» ('' = not signed in)
   cv: '',
   jd: '',
   responseChars: 500,
@@ -151,6 +155,8 @@ function normalizeContext() {
   context.meetingContext = llm.normalizeMeetingContext(context.meetingContext);
   context.meetingDocuments = llm.normalizeMeetingDocuments(context.meetingDocuments);
   context.userName = llm.normalizeUserName(context.userName);
+  context.license = sessionUpload.normalizeLicense(context.license);
+  context.account = typeof context.account === 'string' ? context.account.trim().slice(0, 200) : '';
   context.transparency = normalizeTransparency(context.transparency);
   context.logDir = typeof context.logDir === 'string' ? context.logDir : '';
 }
@@ -428,6 +434,57 @@ ipcMain.handle('import-keys', async () => {
   return Object.assign({ ok: true }, keysInfo());
 });
 
+// --- account: «Iniciar sesión» on the website assigns license + keys ---
+let pendingLogin = null;
+function accountInfo() {
+  return { account: context.account, license: !!context.license, keys: keysInfo() };
+}
+ipcMain.handle('account-info', () => accountInfo());
+ipcMain.handle('account-login', async () => {
+  if (pendingLogin) pendingLogin.cancel();
+  const login = desktopAuth.startLogin({ openExternal: (url) => shell.openExternal(url) });
+  pendingLogin = login;
+  let data;
+  try {
+    data = await login.promise;
+  } catch (err) {
+    return Object.assign({ ok: false, error: String(err && err.message || err) }, accountInfo());
+  } finally {
+    if (pendingLogin === login) pendingLogin = null;
+  }
+  const env = data.env && typeof data.env === 'object' ? data.env : {};
+  const hasKeys = Object.keys(env).length > 0;
+  if (hasKeys) {
+    try {
+      fs.mkdirSync(path.dirname(keysFile()), { recursive: true });
+      fs.writeFileSync(keysFile(), desktopAuth.envFileText(env, data.email), 'utf8');
+      loadEnvFile(keysFile(), true);
+    } catch (err) {
+      return Object.assign({ ok: false, error: 'no se pudieron guardar las claves: ' + err.message }, accountInfo());
+    }
+  }
+  context.account = String(data.email || '');
+  context.license = sessionUpload.normalizeLicense(data.license_key);
+  saveContextToDisk();
+  if (win && !win.isDestroyed()) win.focus();
+  if (hasKeys) setTimeout(() => { if (win && !win.isDestroyed()) win.reload(); }, 1200);
+  return Object.assign({ ok: true, plan: data.plan || '', keysDenied: !!data.keys_denied, reloading: hasKeys }, accountInfo());
+});
+ipcMain.handle('account-cancel', () => { if (pendingLogin) pendingLogin.cancel(); return true; });
+// «Cerrar sesión»: forget the account, its license and the keys it assigned.
+ipcMain.handle('account-logout', () => {
+  let keys = {};
+  try { keys = parseEnv(fs.readFileSync(keysFile(), 'utf8')); } catch (_) {}
+  try { fs.rmSync(keysFile(), { force: true }); } catch (_) {}
+  for (const k of Object.keys(keys)) delete process.env[k];
+  loadEnv(); // the bundled .env (developer builds) still applies
+  context.account = '';
+  context.license = '';
+  saveContextToDisk();
+  setTimeout(() => { if (win && !win.isDestroyed()) win.reload(); }, 900);
+  return accountInfo();
+});
+
 ipcMain.handle('config', () => {
   const c = llm.cfg();
   return {
@@ -571,6 +628,15 @@ ipcMain.handle('save-transcript-log', (_e, session) => {
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }
+});
+
+// "Terminar": zip the session folder just saved and send it to the website,
+// filed under the license owner's email and the session start time.
+ipcMain.handle('upload-session', async (_e, dir) => {
+  const license = context.license || sessionUpload.normalizeLicense(process.env.ASISTENTE_LICENCIA);
+  const r = await sessionUpload.uploadSession(dir, { license, mode: context.mode, version: app.getVersion() });
+  if (!r.ok && !r.skipped) console.log('[upload]', r.error);
+  return r;
 });
 
 // --- screenshots: capture the screen and ask for an answer based on it ---
@@ -818,6 +884,9 @@ ipcMain.handle('save-context', (_e, data) => {
     meetingContext: llm.normalizeMeetingContext(data && data.meetingContext),
     meetingDocuments: llm.normalizeMeetingDocuments(data && data.meetingDocuments),
     userName: llm.normalizeUserName(data && data.userName),
+    // Set by «Iniciar sesión» / asistente.conf, not by this form.
+    license: context.license,
+    account: context.account,
     cv: String(data && data.cv || ''),
     jd: String(data && data.jd || ''),
     responseChars: llm.normalizeResponseChars(data && data.responseChars),

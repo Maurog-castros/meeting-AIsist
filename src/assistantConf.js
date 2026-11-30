@@ -75,6 +75,8 @@ function parseKey(out, warnings, key, value, lineNo) {
       break;
     }
     case 'nombre': out.userName = v; break;
+    case 'licencia': out.license = v; break;
+    case 'cuenta': out.account = v; break;
     case 'caracteres': out.responseChars = v; break;
     case 'formato': {
       const f = formatIn(v);
@@ -146,10 +148,13 @@ function serialize(ctx) {
     '# Puedes editarlo a mano con la app cerrada (o reabre ⚙ Configuración para recargarlo).',
     '# Valores: modo = entrevista | reunion | clase · formato = guion | guion + viñetas | viñetas',
     '#          tono = simple | formal | tecnico | cercano · si/no.',
+    '# cuenta / licencia: se completan con «Iniciar sesión» en ⚙ Configuración (asistente.maurocastro.cl).',
     '# Los textos largos van bajo su [seccion], tal cual, hasta la siguiente [seccion].',
     '',
     `modo = ${MODE_OUT[c.mode] || 'entrevista'}`,
     `nombre = ${one(c.userName)}`,
+    `cuenta = ${one(c.account)}`,
+    `licencia = ${one(c.license)}`,
     `caracteres = ${one(c.responseChars)}`,
     `formato = ${FORMAT_OUT[c.responseFormat === 'paragraph' ? 'full' : c.responseFormat] || 'viñetas'}`,
     `tono = ${TONE_OUT[c.responseTone] || 'simple'}`,

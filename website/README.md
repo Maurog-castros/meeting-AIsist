@@ -47,3 +47,18 @@ python website/deploy/package.py
 
 Genera `website/deploy/asistente-deploy.zip` (sin `config.php` ni `uploads/`). Subirlo a `/home/maurocastro`
 con el Administrador de archivos de cPanel y extraerlo ahí mismo (sobrescribe código, conserva credenciales y archivos de usuarios).
+
+## App de escritorio para Windows
+
+```
+npm run setup:win
+```
+
+Genera `dist/ParakeetAI-Setup.exe` (instalador NSIS, sin `.env`: cada usuario carga su `claves.env` desde
+⚙ Configuración). Subirlo a `/home/maurocastro/asistente.maurocastro.cl/descargas/ParakeetAI-Setup.exe`;
+el zip de deploy no incluye `descargas/`.
+
+`public/descargar.php` (enlazada desde el menú lateral y el login) detecta el sistema operativo —y en Mac el
+chip, cuando el navegador lo dice— y ofrece primero el instalador adecuado. Lista lo que exista en `descargas/`:
+`ParakeetAI-Setup.exe`, `ParakeetAI-arm64.dmg` (chip Apple) y `ParakeetAI-x64.dmg` (Intel; los .dmg salen
+del workflow «Instalador Mac (.dmg)» de GitHub Actions).
