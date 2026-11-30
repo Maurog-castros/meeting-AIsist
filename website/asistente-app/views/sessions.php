@@ -4,7 +4,11 @@ $heads = [
     'interview' => ['Sesiones de entrevista', 'Prepárate para tus llamadas y revisa sesiones anteriores.', 'Crear entrevista'],
     'regular'   => ['Llamadas regulares', 'Reuniones y llamadas con asistencia en vivo.', 'Crear llamada'],
     'mock'      => ['Entrevistas de práctica', 'Practica con preguntas simuladas antes de la entrevista real.', 'Crear práctica'],
+    'meeting'   => ['Reuniones', 'Notas en vivo, respuesta cuando te preguntan a ti, resumen y pendientes entre reuniones.', 'Crear reunión'],
+    'class'     => ['Clases', 'Ideas principales, ejemplos y tareas en vivo, resumen y tareas entre clases.', 'Crear clase'],
 ];
+$isMeeting = in_array($view, ['meeting', 'class'], true);
+$memItems = $memItems ?? [];
 [$title, $subtitle, $cta] = $heads[$view];
 $active = array_values(array_filter($sessions, fn($s) => $s['status'] !== 'ended'));
 $past = array_values(array_filter($sessions, fn($s) => $s['status'] === 'ended'));
@@ -13,7 +17,7 @@ $card = function (array $s) use ($ctx): string {
     $isPast = $s['status'] === 'ended';
     ob_start(); ?>
     <article class="s-card" data-group="<?= $isPast ? 'past' : 'active' ?>"
-             data-search="<?= h(mb_strtolower($s['company'] . ' ' . $s['role'])) ?>"
+             data-search="<?= h(mb_strtolower($s['company'] . ' ' . $s['role'] . ' ' . $s['notes'])) ?>"
              data-ts="<?= strtotime($s['created_at']) ?>">
       <div class="s-top">
         <div class="s-meta">
@@ -30,9 +34,14 @@ $card = function (array $s) use ($ctx): string {
           <span class="logo" style="--h:<?= hue($s['company']) ?>"><?= h(initials($s['company'])) ?></span>
           <span><?= h($s['company']) ?></span>
         </h3>
-        <p class="s-role"><?= h($s['role'] ?: 'Sin cargo definido') ?></p>
+        <?php if (in_array($s['kind'], ['meeting', 'class'], true)):
+            $sum = json_decode((string) ($s['summary'] ?? ''), true) ?: null; ?>
+          <p class="s-role"><?= h($sum['title'] ?? ($s['notes'] ? mb_strimwidth((string) $s['notes'], 0, 90, '…') : ($s['status'] === 'ended' ? 'Sin resumen' : 'Sin contexto'))) ?></p>
+        <?php else: ?>
+          <p class="s-role"><?= h($s['role'] ?: 'Sin cargo definido') ?></p>
+        <?php endif; ?>
         <div class="chips">
-          <span class="chip"><?= icon('briefcase', 15) ?><?= h(kind_label($s['kind'])) ?></span>
+          <span class="chip"><?= icon(['meeting' => 'users', 'class' => 'book'][$s['kind']] ?? 'briefcase', 15) ?><?= h(kind_label($s['kind'])) ?></span>
           <a class="chip" href="/session.php?id=<?= (int) $s['id'] ?>"><?= icon('transcript', 15) ?>Transcripción</a>
         </div>
       </div>
@@ -64,6 +73,29 @@ $card = function (array $s) use ($ctx): string {
   <button class="btn btn-green" data-open="create-modal"><?= icon('plus') ?><?= h($cta) ?></button>
 </header>
 
+<?php if ($isMeeting): ?>
+  <section class="panel mem-panel">
+    <h2><?= icon('notes', 17) ?> <?= $view === 'class' ? 'Tareas abiertas' : 'Pendientes abiertos' ?> <span class="muted" data-mem-count><?= count($memItems) ?></span></h2>
+    <?php if (!$memItems): ?>
+      <p class="muted"><?= $view === 'class'
+        ? 'Aquí aparecen las tareas que se encargan en clase. Se detectan al finalizar cada clase y se recuerdan en las siguientes.'
+        : 'Aquí aparecen los compromisos de tus reuniones. Se detectan al finalizar cada reunión y se recuerdan en las siguientes.' ?></p>
+    <?php else: ?>
+      <ul class="mem-list">
+        <?php foreach ($memItems as $it): ?>
+          <li data-item="<?= (int) $it['id'] ?>">
+            <label><input type="checkbox" data-action="item-done" data-id="<?= (int) $it['id'] ?>"><span><?= h($it['text']) ?>
+              <?php if ($it['owner']): ?><em class="muted"> — <?= h($it['owner']) ?></em><?php endif; ?>
+              <?php if ($it['due']): ?><em class="muted"> (entrega: <?= h($it['due']) ?>)</em><?php endif; ?></span></label>
+            <small class="muted"><?= h(fmt_date($it['created_at'])) ?><?php if ($it['session_id']): ?> · <a href="/session.php?id=<?= (int) $it['session_id'] ?>"><?= h($it['company']) ?></a><?php endif; ?></small>
+            <button class="icon-btn" data-action="item-delete" data-id="<?= (int) $it['id'] ?>" title="Eliminar" aria-label="Eliminar"><?= icon('x', 15) ?></button>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+    <?php endif; ?>
+  </section>
+<?php endif; ?>
+
 <nav class="tabs" data-tabs>
   <button class="tab on" data-tab="all">Todas</button>
   <button class="tab" data-tab="active">Activas</button>
@@ -73,7 +105,7 @@ $card = function (array $s) use ($ctx): string {
 
 <div class="toolbar">
   <div class="search-box">
-    <label class="search"><?= icon('search') ?><input type="search" placeholder="Buscar por cargo o empresa" data-search-input></label>
+    <label class="search"><?= icon('search') ?><input type="search" placeholder="<?= $isMeeting ? 'Buscar por nombre o contexto' : 'Buscar por cargo o empresa' ?>" data-search-input></label>
     <button class="icon-btn sq" data-sort title="Ordenar por fecha" aria-label="Ordenar por fecha"><?= icon('sort') ?></button>
   </div>
   <div class="view-toggle">

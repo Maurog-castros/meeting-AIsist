@@ -24,6 +24,7 @@
     interim: { interviewer: '', you: '' },
     lines: [],            // {role, text, ts}
     answers: [],          // {q, body, raw, ts, meta, error, streaming}
+    notes: [],            // meeting / class: {text, ts}
     idx: -1,
     busy: false,
     queuedAuto: false,
@@ -66,7 +67,13 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
   const now = () => Math.floor(Date.now() / 1000);
-  const KIND = { interview: 'Entrevista', regular: 'Regular', mock: 'Práctica' };
+  const KIND = { interview: 'Entrevista', regular: 'Regular', mock: 'Práctica', meeting: 'Reunión', class: 'Clase' };
+  // Meeting / class (like the desktop app): every phrase of the others may become a
+  // live note; a question addressed to you gets a suggested answer instead.
+  const isMeeting = () => S.session.kind === 'meeting' || S.session.kind === 'class';
+  const isClass = () => S.session.kind === 'class';
+  const themLabel = () => (isClass() ? 'Clase' : isMeeting() ? 'Otros' : S.device === 'mic' ? 'Llamada' : 'Entrevistador');
+  const stripThink = (t) => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').trim();
   const LANG = { es: 'Español', en: 'Inglés' };
   const THEME = { dark: 'Oscuro', light: 'Claro', auto: 'Automático' };
 
@@ -125,18 +132,31 @@
     $$('[data-label="language"]').forEach((e) => { e.textContent = LANG[S.session.language] || 'Español'; });
     $$('[data-toggle="auto_answer"]').forEach((c) => { c.checked = p.auto_answer; });
     $$('[data-toggle-btn="auto_answer"]').forEach((b) => b.classList.toggle('on', p.auto_answer));
-    $$('[data-auto-label]').forEach((e) => { e.textContent = p.auto_answer ? 'activa' : 'apagada'; });
+    $$('[data-auto-label]').forEach((e) => { e.textContent = p.auto_answer ? (isMeeting() ? 'activas' : 'activa') : (isMeeting() ? 'apagadas' : 'apagada'); });
+    $$('[data-auto-name]').forEach((e) => { e.textContent = isMeeting() ? 'Notas en vivo' : 'Respuesta automática'; });
+    $$('[data-auto-desc]').forEach((e) => { e.textContent = isMeeting() ? 'Anota ideas y pendientes, y te sugiere qué decir cuando te preguntan a ti' : 'Responde las preguntas automáticamente'; });
   }
 
   function renderCallInfo() {
     const s = S.session;
     const el = $('#call-info');
+    body.classList.toggle('meeting', isMeeting());
+    $('#notes-box').hidden = !isMeeting();
+    $('#answers-empty-text').innerHTML = isMeeting()
+      ? 'Cuando alguien te pregunte a ti, aquí verás qué responder.<br>Pulsa <b>Respuesta</b> (Ctrl+Enter) para pedir una sugerencia en cualquier momento.'
+      : 'Las respuestas sugeridas aparecerán aquí.<br>Pulsa <b>Respuesta</b> (Ctrl+Enter) o deja activa la respuesta automática.';
+    $('#exit-text').innerHTML = isMeeting()
+      ? `Se detendrá la transcripción y se generará el <b>resumen</b> con ${isClass() ? 'ideas principales y tareas' : 'ideas, decisiones y pendientes'}, que se recordarán en ${isClass() ? 'las próximas clases' : 'las próximas reuniones'}.`
+      : 'Se detendrá la transcripción y la sesión pasará a <b>Finalizada</b>. Podrás revisar la transcripción después.';
+    renderNotes();
     if (s.kind === 'regular') {
       el.innerHTML = `Esta es una llamada <b>Regular</b> con "<b>${esc(s.company)}</b>".`;
+    } else if (isMeeting()) {
+      el.innerHTML = `Esta es una <b>${KIND[s.kind]}</b>: "<b>${esc(s.company)}</b>". Tomaré notas en vivo y, si te preguntan a ti${S.prefs.user_name ? ' (<b>' + esc(S.prefs.user_name) + '</b>)' : ''}, te sugeriré qué responder.`;
     } else {
       el.innerHTML = `Esta es una sesión de <b>${KIND[s.kind]}</b>` + (s.role ? ` para el cargo "<b>${esc(s.role)}</b>"` : '') + ` en "<b>${esc(s.company)}</b>".`;
     }
-    $('.tb-title').textContent = s.company + (s.role ? ' / ' + s.role : '');
+    $('.tb-title').textContent = s.company + (s.role && !isMeeting() ? ' / ' + s.role : '');
     document.title = 'Sesión en vivo · ' + s.company + ' · Asistente';
   }
 
@@ -449,7 +469,7 @@
   function lineEl(role, text, ts, interim) {
     const d = document.createElement('div');
     d.className = 'tl tl-' + (role === 'you' ? 'you' : 'them') + (interim ? ' interim' : '');
-    d.innerHTML = `<p>${esc(text)}</p><small>${role === 'you' ? 'Tú' : (S.device === 'mic' ? 'Llamada' : 'Entrevistador')} · ${hhmm(ts)}</small>`;
+    d.innerHTML = `<p>${esc(text)}</p><small>${role === 'you' ? 'Tú' : themLabel()} · ${hhmm(ts)}</small>`;
     return d;
   }
   function addLine(role, text, ts = now(), log = true) {
@@ -477,7 +497,8 @@
     liveEl[role]?.remove(); liveEl[role] = null;
     if (!text) return;
     addLine(role, text);
-    if (role === 'interviewer' && S.prefs.auto_answer && looksLikeQuestion(text)) autoAnswer();
+    if (role !== 'interviewer' || !S.prefs.auto_answer) return;
+    if (isMeeting() ? text.split(/\s+/).length >= 3 : looksLikeQuestion(text)) autoAnswer();
   }
   // Cheap pre-filter before asking the model (which still decides with "—").
   const Q_CUES = /\b(qu[eé]|c[oó]mo|cu[aá]l(es)?|cu[aá]nto|cu[aá]ndo|d[oó]nde|por ?qu[eé]|para qu[eé]|qui[eé]n|cu[eé]nta(me|nos)?|expl[ií]ca(me|nos)?|descr[ií]be(me)?|h[aá]bla(me|nos)|dime|danos|comenta(me)?|podr[ií]as|puedes|has (trabajado|usado|tenido)|tienes experiencia|what|how|why|which|when|where|who|tell me|describe|explain|walk me|can you|could you|have you|do you)\b/i;
@@ -486,7 +507,7 @@
     return /[?¿]/.test(text) || Q_CUES.test(text);
   }
   function transcriptText() {
-    const who = (r) => (r === 'you' ? 'Tú' : 'Entrevistador');
+    const who = (r) => (r === 'you' ? 'Tú' : isMeeting() ? themLabel() : 'Entrevistador');
     const lines = S.lines.slice(-24).map((l) => `${who(l.role)}: ${l.text}`);
     for (const r of ['interviewer', 'you']) {
       const pending = (S.buf[r] + ' ' + S.interim[r]).trim();
@@ -545,6 +566,31 @@
     renderAnswer();
     if (a.vote) toast('¡Gracias por tu opinión!');
   });
+  // ---------------------------------------------------------------- live notes (meeting / class)
+  const nBox = $('#notes');
+  function renderNotes() {
+    if (!nBox) return;
+    const stick = nearBottom(nBox);
+    nBox.innerHTML = S.notes.length
+      ? S.notes.map((n) => `<div class="note"><span>${esc(n.text)}</span><small>${hhmm(n.ts)}</small></div>`).join('')
+      : `<p class="pnl-empty">${isClass() ? 'Las ideas principales, ejemplos y tareas de la clase aparecerán aquí.' : 'Las ideas, pendientes y decisiones de la conversación aparecerán aquí.'}</p>`;
+    $('#notes-count').textContent = S.notes.length ? String(S.notes.length) : '';
+    if (stick) nBox.scrollTop = nBox.scrollHeight;
+  }
+  function addNote(raw, ts = now(), log = true) {
+    const N = window.Notes;
+    const text = N ? N.firstNote(raw) : String(raw).split('\n')[0].trim();
+    if (!text || /^[—–-]+$/.test(text)) return;
+    if (log && N && N.isRepeatedNote(text, S.notes.slice(-30).map((n) => n.text), BOOT.open_items || [])) return;
+    S.notes.push({ text, ts });
+    renderNotes();
+    if (log) queueLog('note', text, isClass() ? 'Clase' : 'Reunión');
+  }
+  function lastThem() {
+    for (let i = S.lines.length - 1; i >= 0; i--) if (S.lines[i].role === 'interviewer') return S.lines[i].text.slice(0, 180);
+    return '';
+  }
+
   function go(delta) {
     if (!S.answers.length) return;
     S.idx = Math.max(0, Math.min(S.answers.length - 1, S.idx + delta));
@@ -561,7 +607,8 @@
     if (S.timeUp) { toast('Se acabó el tiempo de la sesión gratis', true); return; }
     if (S.busy && mode === 'auto') { S.queuedAuto = true; return; }
     S.busy = true;
-    const meta = { auto: 'Automática', force: opts.image ? 'Captura' : 'Respuesta', chat: 'Chat' }[mode];
+    const meetingAuto = mode === 'auto' && isMeeting();
+    const meta = meetingAuto ? 'Respuesta sugerida' : { auto: 'Automática', force: opts.image ? 'Captura' : 'Respuesta', chat: 'Chat' }[mode];
     const a = { q: opts.question || '', body: '', raw: '', ts: now(), meta, streaming: true, mode };
     let shown = false;
     const show = () => {
@@ -598,6 +645,14 @@
             throw new Error(j.error);
           }
           if (j.done) { done = true; break; }
+          if (j.t && meetingAuto) {
+            // A note stays hidden until it is complete; a suggested answer streams.
+            a.raw += j.t;
+            const t = stripThink(a.raw);
+            if (!shown && window.Notes && window.Notes.isReply(t)) { a.q = lastThem() || 'Te preguntan a ti'; show(); }
+            if (shown) { a.body = window.Notes.replyBody(t); if (S.idx === S.answers.length - 1) renderAnswer(); }
+            continue;
+          }
           if (j.t) {
             a.raw += j.t;
             const p = parseAnswer(a.raw);
@@ -613,6 +668,18 @@
         }
       }
       a.streaming = false;
+      if (meetingAuto) {
+        const t = stripThink(a.raw);
+        if (shown) {
+          a.body = window.Notes.replyBody(t);
+          renderAnswer();
+          queueLog('question', a.q, meta);
+          queueLog('answer', a.body, meta);
+        } else if (t) {
+          addNote(t);
+        }
+        return;
+      }
       const p = parseAnswer(a.raw);
       if (mode === 'auto' && (!shown || /^[—–-]*$/.test(a.raw.trim()))) {
         if (shown) { S.answers.pop(); S.idx = S.answers.length - 1; renderAnswer(); }
@@ -629,6 +696,7 @@
     } catch (e) {
       a.streaming = false;
       a.error = e.message;
+      if (meetingAuto && !shown && !S.timeUp) { status('Notas: ' + e.message, true); setTimeout(() => status(''), 4000); return; }
       if (!shown) show();
       renderAnswer();
       if (S.timeUp) status('Se acabó el tiempo de la sesión gratis. Mejora tu plan para sesiones sin límite.', true);
@@ -795,6 +863,17 @@
     try {
       await flushLog();
       if (S.session.status === 'live') await api('end_session', { id: S.session.id });
+      S.session.status = 'ended';
+      if (isMeeting() && S.lines.length) {
+        b.textContent = 'Generando resumen…';
+        const who = (r) => (r === 'you' ? 'Tú' : themLabel());
+        try {
+          await api('summarize_session', { id: S.session.id, transcript: S.lines.map((l) => `${who(l.role)}: ${l.text}`).join('\n') });
+        } catch (err) {
+          toast('Resumen: ' + err.message + ' — puedes generarlo desde la transcripción', true);
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+      }
       location.href = '/session.php?id=' + S.session.id;
     } catch (e) {
       toast(e.message, true);
@@ -1015,6 +1094,19 @@
     t.hidden = !t.hidden;
     if (!t.hidden) t.focus();
   });
+  const EDIT_TEXT = {
+    meeting: { company: 'Nombre de la reunión', notes: 'Contexto de las conversaciones' },
+    class: { company: 'Curso o materia', notes: 'Contexto de la clase' },
+    other: { company: 'Empresa', notes: 'Descripción del cargo / contexto' },
+  };
+  function applyEditKind() {
+    const kind = form.kind.value || S.session.kind;
+    $$('[data-kind-only]', form).forEach((el) => { el.hidden = !el.dataset.kindOnly.split(' ').includes(kind); });
+    const t = EDIT_TEXT[kind] || EDIT_TEXT.other;
+    $('[data-kind-label="company"]', form).textContent = t.company;
+    $('[data-kind-label="notes"]', form).textContent = t.notes;
+  }
+  form.addEventListener('change', (e) => { if (e.target.name === 'kind') applyEditKind(); });
   async function openEditModal() {
     const s = S.session, p = S.prefs;
     step(1);
@@ -1027,6 +1119,7 @@
     form.company.value = s.company;
     form.role.value = s.role;
     form.notes.value = s.notes;
+    form.user_name.value = p.user_name || '';
     form.resume_file_id.value = s.resume || '';
     $$('input[name="documents"]', form).forEach((c) => { c.checked = p.documents.includes(+c.value); });
     docsLabel();
@@ -1045,6 +1138,7 @@
       } catch (_) { modelsLoaded = false; }
     }
     $('#f-model').value = p.model || '';
+    applyEditKind();
   }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1066,6 +1160,7 @@
         documents: $$('input[name="documents"]:checked', form).map((c) => +c.value),
       },
     };
+    if (['meeting', 'class'].includes(data.kind)) data.prefs.user_name = form.user_name.value.trim();
     try {
       const r = await api('update_session', data);
       const langChanged = data.language !== S.session.language;
@@ -1098,6 +1193,7 @@
   let pendingQ = null;
   for (const m of BOOT.history || []) {
     if (m.role === 'interviewer' || m.role === 'you') addLine(m.role, m.content, +m.ts, false);
+    else if (m.role === 'note') S.notes.push({ text: m.content, ts: +m.ts });
     else if (m.role === 'question') pendingQ = m;
     else if (m.role === 'answer') {
       S.answers.push({ q: pendingQ ? pendingQ.content : '', body: m.content, ts: +m.ts, meta: m.meta || 'Respuesta', streaming: false });
@@ -1106,4 +1202,5 @@
   }
   S.idx = S.answers.length - 1;
   renderAnswer();
+  renderNotes();
 })();

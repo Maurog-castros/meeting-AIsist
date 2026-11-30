@@ -77,7 +77,7 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
             <button data-lang="en">Inglés<?= icon('check', 15) ?></button>
           </div>
         </div>
-        <label class="dd-item dd-toggle"><?= icon('sparkles', 16) ?><span>Respuesta automática</span><input type="checkbox" data-toggle="auto_answer"><i class="switch"></i></label>
+        <label class="dd-item dd-toggle"><?= icon('sparkles', 16) ?><span data-auto-name>Respuesta automática</span><input type="checkbox" data-toggle="auto_answer"><i class="switch"></i></label>
         <hr>
         <button class="dd-item" data-open="prefs-modal"><?= icon('sliders', 16) ?><span>Preferencias de respuesta</span></button>
         <button class="dd-item" data-open="edit-modal"><?= icon('pencil', 16) ?><span>Editar sesión</span></button>
@@ -127,15 +127,19 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
         <button class="chip-btn" data-cmd="next" title="Respuesta siguiente"><?= $kbd('Ctrl', '→') ?></button>
         <span class="ans-count" id="ans-count"></span>
         <span class="grow"></span>
-        <button class="chip-btn" data-toggle-btn="auto_answer"><i class="auto-dot"></i>Respuesta automática <b data-auto-label></b></button>
+        <button class="chip-btn" data-toggle-btn="auto_answer"><i class="auto-dot"></i><span data-auto-name>Respuesta automática</span> <b data-auto-label></b></button>
         <button class="chip-btn" data-cmd="clear-answers">Limpiar <?= $kbd('Ctrl', '⌫') ?></button>
         <button class="chip-btn chip-icon" data-cmd="expand-answers" title="Ampliar respuestas" aria-label="Ampliar respuestas"><?= icon('maximize', 15) ?></button>
       </div>
       <div class="pnl-body" id="answers">
         <div class="pnl-empty" id="answers-empty">
           <?= icon('sparkles', 26) ?>
-          <p>Las respuestas sugeridas aparecerán aquí.<br>Pulsa <b>Respuesta</b> (Ctrl+Enter) o deja activa la respuesta automática.</p>
+          <p id="answers-empty-text">Las respuestas sugeridas aparecerán aquí.<br>Pulsa <b>Respuesta</b> (Ctrl+Enter) o deja activa la respuesta automática.</p>
         </div>
+      </div>
+      <div class="notes-box" id="notes-box" hidden>
+        <div class="notes-head"><?= icon('notes', 15) ?><span>Notas en vivo</span><span class="ans-count" id="notes-count"></span></div>
+        <div class="notes" id="notes"></div>
       </div>
     </section>
   </div>
@@ -295,17 +299,25 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
           <label><input type="radio" name="kind" value="interview"><span><?= icon('briefcase', 16) ?>Entrevista</span></label>
           <label><input type="radio" name="kind" value="regular"><span><?= icon('phone', 16) ?>Regular</span></label>
           <label><input type="radio" name="kind" value="mock"><span><?= icon('bot', 16) ?>Práctica</span></label>
+          <label><input type="radio" name="kind" value="meeting"><span><?= icon('users', 16) ?>Reunión</span></label>
+          <label><input type="radio" name="kind" value="class"><span><?= icon('book', 16) ?>Clase</span></label>
         </div>
         <p class="c-sub" id="kind-note" hidden>Una llamada iniciada ya no puede convertirse en entrevista de práctica.</p>
-        <label class="f-label" for="f-company">Empresa</label>
+        <label class="f-label" for="f-company" data-kind-label="company">Empresa</label>
         <input class="f-input" id="f-company" name="company" maxlength="120" required>
-        <label class="f-label" for="f-role">Cargo</label>
-        <input class="f-input" id="f-role" name="role" maxlength="160">
-        <label class="f-label" for="f-notes">Descripción del cargo / contexto</label>
+        <div data-kind-only="interview regular mock">
+          <label class="f-label" for="f-role">Cargo</label>
+          <input class="f-input" id="f-role" name="role" maxlength="160">
+        </div>
+        <div data-kind-only="meeting class">
+          <label class="f-label" for="f-user-name">Tu nombre <span class="hint">(para saber cuándo te preguntan a ti)</span></label>
+          <input class="f-input" id="f-user-name" name="user_name" maxlength="80" placeholder="<?= h($boot['user']['name'] ?: 'Ej: Ana Pérez') ?>">
+        </div>
+        <label class="f-label" for="f-notes" data-kind-label="notes">Descripción del cargo / contexto</label>
         <textarea class="f-input" id="f-notes" name="notes" rows="4" maxlength="4000"></textarea>
         <div class="f-sec">Contexto</div>
         <div class="f-row">
-          <div>
+          <div data-kind-only="interview regular mock">
             <label class="f-label" for="f-resume">CV / Currículum</label>
             <select class="f-input" id="f-resume" name="resume_file_id">
               <option value="">Ninguno</option>
@@ -357,7 +369,7 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
         <div class="f-sec">Extra</div>
         <label class="opt-row">
           <span class="opt-ico"><?= icon('zap', 18) ?></span>
-          <div class="opt-txt"><b>Respuesta automática</b><em>Responde las preguntas automáticamente</em></div>
+          <div class="opt-txt"><b data-auto-name>Respuesta automática</b><em data-auto-desc>Responde las preguntas automáticamente</em></div>
           <input type="checkbox" name="auto_answer"><i class="switch"></i>
         </label>
         <label class="opt-row">
@@ -379,7 +391,7 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
 <div class="modal" id="exit-modal" hidden>
   <div class="mcard mcard-sm">
     <h2>¿Finalizar la sesión?</h2>
-    <p class="c-text">Se detendrá la transcripción y la sesión pasará a <b>Finalizada</b>. Podrás revisar la transcripción después.</p>
+    <p class="c-text" id="exit-text">Se detendrá la transcripción y la sesión pasará a <b>Finalizada</b>. Podrás revisar la transcripción después.</p>
     <div class="m-actions">
       <button class="btn-dark" data-close>Seguir en la sesión</button>
       <button class="btn-danger" id="btn-end">Finalizar sesión</button>
@@ -405,6 +417,7 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>window.BOOT = <?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script src="<?= h(asset('/assets/notes.js')) ?>" defer></script>
 <script src="<?= h(asset('/assets/call.js')) ?>" defer></script>
 </body>
 </html>

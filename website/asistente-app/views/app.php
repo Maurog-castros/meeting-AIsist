@@ -12,6 +12,8 @@ $titles = [
     'interview'  => 'Entrevistas',
     'regular'    => 'Llamadas',
     'mock'       => 'Entrevistas de práctica',
+    'meeting'    => 'Reuniones',
+    'class'      => 'Clases',
     'resumes'    => 'Currículums',
     'documents'  => 'Documentos',
     'job'        => 'Búsqueda de empleo',
@@ -49,6 +51,8 @@ $titles = [
       <?= $nav('interview', 'briefcase', 'Entrevista') ?>
       <?= $nav('regular', 'phone', 'Regular') ?>
       <?= $nav('mock', 'bot', 'Entrevista de práctica') ?>
+      <?= $nav('meeting', 'users', 'Reunión') ?>
+      <?= $nav('class', 'book', 'Clase') ?>
       <hr>
       <div class="nav-label">Tus archivos</div>
       <?= $nav('resumes', 'resume', 'Currículums') ?>
@@ -106,7 +110,7 @@ $titles = [
   <main class="main">
     <?php if (!$ctx['db']): ?>
       <div class="empty"><h3>Base de datos no disponible</h3><p class="muted">Revisa la configuración del servidor.</p></div>
-    <?php elseif (in_array($view, ['interview', 'regular', 'mock'], true)): ?>
+    <?php elseif (in_array($view, ['interview', 'regular', 'mock', 'meeting', 'class'], true)): ?>
       <?php require __DIR__ . '/sessions.php'; ?>
     <?php elseif (in_array($view, ['resumes', 'documents'], true)): ?>
       <?php require __DIR__ . '/files.php'; ?>

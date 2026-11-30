@@ -37,6 +37,14 @@ $st = $pdo->prepare('SELECT role, content, meta, UNIX_TIMESTAMP(created_at) AS t
 $st->execute([$session['id']]);
 $history = array_reverse($st->fetchAll());
 
+// Meeting / class: open items from previous sessions (a note that only restates one is dropped).
+$openItems = [];
+if (in_array($session['kind'], ['meeting', 'class'], true)) {
+    $st = $pdo->prepare('SELECT text FROM memory_items WHERE user_id = ? AND kind = ? AND done = 0 ORDER BY id DESC LIMIT 60');
+    $st->execute([$ctx['uid'], $session['kind'] === 'class' ? 'class' : 'meeting']);
+    $openItems = $st->fetchAll(PDO::FETCH_COLUMN);
+}
+
 $boot = [
     'session' => [
         'id'         => (int) $session['id'],
@@ -54,6 +62,7 @@ $boot = [
     'free_limit'  => (int) cfg('free_session_minutes', 10) * 60,
     'files'       => array_map(fn($f) => ['id' => (int) $f['id'], 'kind' => $f['kind'], 'name' => $f['original_name']], $userFiles),
     'history'     => $history,
+    'open_items'  => $openItems,
     'user'        => ['name' => $ctx['user']['name'] ?? '', 'picture' => $ctx['user']['picture'] ?? ''],
 ];
 

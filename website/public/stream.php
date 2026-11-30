@@ -3,6 +3,7 @@
 //   data: {"t":"<delta>"}   ...   data: {"done":true}   |   data: {"error":"..."}
 require dirname(__DIR__) . '/asistente-app/bootstrap.php';
 require dirname(__DIR__) . '/asistente-app/ai.php';
+require dirname(__DIR__) . '/asistente-app/meeting.php';
 
 header('Content-Type: text/event-stream; charset=utf-8');
 header('Cache-Control: no-cache, no-transform');
@@ -55,16 +56,30 @@ $st->execute([$ctx['uid']]);
 $prefs = session_prefs($s, $st->fetchColumn() ?: null);
 [$cv, $docs] = session_sources($pdo, $ctx['uid'], $s, $prefs);
 
-$messages = build_answer_messages(
-    $s, $prefs, $cv, $docs,
-    (string) ($in['transcript'] ?? ''),
-    $mode,
-    (string) ($in['chat'] ?? ''),
-    $image
-);
+if (is_meeting_kind($s['kind'])) {
+    // Meeting / class: notes, a suggested answer when the question is for you, memory of open items.
+    $messages = build_meeting_messages(
+        $s, $prefs, $docs,
+        (string) ($in['transcript'] ?? ''),
+        $mode,
+        (string) ($in['chat'] ?? ''),
+        $image,
+        memory_context($pdo, $ctx['uid'], $s['kind'], (int) $s['id']),
+        clean_user_name($prefs['user_name'] ?: ($ctx['user']['name'] ?? ''))
+    );
+    $maxTokens = $mode === 'auto' && !$image ? 450 : 700;
+} else {
+    $messages = build_answer_messages(
+        $s, $prefs, $cv, $docs,
+        (string) ($in['transcript'] ?? ''),
+        $mode,
+        (string) ($in['chat'] ?? ''),
+        $image
+    );
+    $maxTokens = (int) min(1200, max(200, PREF_LENGTHS[$prefs['length']] / 2 + 120));
+}
 $g = gateway();
 $model = $image && $g['vision'] !== '' ? $g['vision'] : ($prefs['model'] ?: $g['model']);
-$maxTokens = (int) min(1200, max(200, PREF_LENGTHS[$prefs['length']] / 2 + 120));
 
 @ini_set('zlib.output_compression', '0');
 while (ob_get_level() > 0) ob_end_flush();

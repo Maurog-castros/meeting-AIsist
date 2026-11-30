@@ -64,6 +64,28 @@
 
   // ---------- create session ----------
   const form = $('[data-create-form]');
+  // Meeting / class: a name and context instead of company, role and CV.
+  const KIND_TEXT = {
+    meeting: { company: 'Nombre de la reunión *', companyPh: 'Ej: Reunión semanal del equipo', notes: 'Contexto de las conversaciones', notesPh: 'Quiénes participan, proyecto, temas recurrentes…' },
+    class: { company: 'Curso o materia *', companyPh: 'Ej: Cálculo II', notes: 'Contexto de la clase', notesPh: 'Profesor, unidad, fechas de prueba…' },
+    other: { company: 'Empresa *', companyPh: 'Ej: HL.cl', notes: 'Contexto adicional', notesPh: 'Descripción del cargo, puntos a destacar…' },
+  };
+  function applyKind() {
+    if (!form) return;
+    const kind = form.kind.value;
+    const t = KIND_TEXT[kind] || KIND_TEXT.other;
+    $$('[data-kind-only]', form).forEach((el) => {
+      const on = el.dataset.kindOnly.split(' ').includes(kind);
+      el.hidden = !on;
+      $$('input, select, textarea', el).forEach((i) => { i.disabled = !on; });
+    });
+    $('[data-kind-label="company"]', form).textContent = t.company;
+    form.company.placeholder = t.companyPh;
+    $('[data-kind-label="notes"]', form).textContent = t.notes;
+    form.notes.placeholder = t.notesPh;
+  }
+  form?.addEventListener('change', (e) => { if (e.target.name === 'kind') applyKind(); });
+  applyKind();
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('button[type=submit]', form);
@@ -92,6 +114,26 @@
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const act = el.dataset.action;
+    if (act === 'item-done' || act === 'item-delete') {
+      // Memory of open items (meeting / class views).
+      const li = el.closest('[data-item]');
+      try {
+        if (act === 'item-delete' && !window.confirm('¿Eliminar este pendiente?')) return;
+        await api(act === 'item-done' ? 'set_item_done' : 'delete_item', { id: Number(el.dataset.id), done: !!el.checked });
+        li.classList.add('gone');
+        setTimeout(() => { li.hidden = true; const c = $('[data-mem-count]'); if (c) c.textContent = $$('[data-item]:not([hidden])').length; }, 250);
+        toast(act === 'item-done' ? 'Marcado como hecho' : 'Eliminado');
+      } catch (err) { toast(err.message, true); if (act === 'item-done') el.checked = !el.checked; }
+      return;
+    }
+    if (act === 'summarize') {
+      el.disabled = true;
+      const txt = el.innerHTML;
+      el.textContent = 'Generando resumen…';
+      try { await api('summarize_session', { id: Number(el.dataset.id) }); location.reload(); }
+      catch (err) { toast(err.message, true); el.innerHTML = txt; el.disabled = false; }
+      return;
+    }
     if (act === 'copy-key') {
       try { await navigator.clipboard.writeText(el.dataset.key); toast('Clave de licencia copiada'); }
       catch (_) { toast('No se pudo copiar', true); }

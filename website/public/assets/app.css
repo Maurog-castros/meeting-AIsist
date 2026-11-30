@@ -280,3 +280,22 @@ label.btn { cursor: pointer; }
 .msg-ai { max-width: 100%; background: var(--panel); border-radius: 12px; padding: 12px 16px; }
 .msg-ai b { display: block; margin-bottom: 6px; }
 .msg-ai .pre { font-size: 14.5px; }
+
+/* meeting / class: memory of open items, summary */
+.seg-pick { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+.field em { font-style: normal; font-weight: 400; }
+.mem-panel h2 { display: flex; align-items: center; gap: 8px; }
+.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
+.mem-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 8px; transition: opacity .25s; }
+.mem-list li:hover { background: var(--panel); }
+.mem-list li.gone { opacity: 0; }
+.mem-list label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.mem-list input { margin-top: 3px; accent-color: var(--green); }
+.mem-list small { font-size: 12.5px; white-space: nowrap; }
+.mem-list small a { color: inherit; }
+.summary h3 { font-size: 14px; margin: 16px 0 6px; }
+.summary ul { margin: 0; padding-left: 1.2em; }
+.summary li { margin: 0 0 4px; }
+.summary .sum-title { font-weight: 600; font-size: 15px; margin-bottom: 6px; }
+.msg-note { align-self: stretch; max-width: 100%; font-size: 14.5px; color: var(--fg-2); padding-left: 10px; border-left: 2px solid var(--line); }
+[data-kind-only][hidden] { display: none !important; }

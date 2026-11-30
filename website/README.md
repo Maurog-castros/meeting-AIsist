@@ -27,6 +27,18 @@ Sitio en https://asistente.maurocastro.cl (PHP 8.4 + MariaDB, cPanel).
 - Requiere en `config.php`: `iamiko_token` (solo servidor) y `stt_token` (se entrega al navegador del
   usuario logueado, porque el hosting no puede hacer proxy de WebSockets).
 
+## Reunión y clase (como en la app de escritorio)
+
+- Tipos de sesión `meeting` y `class` (`asistente-app/meeting.php`). Cada frase de los demás pasa por
+  `stream.php` en modo `auto`: el modelo devuelve una **nota** (💡 Idea, ✅ Pendiente, 📌 Decisión…), una
+  **respuesta sugerida** (`💬 Respuesta:` + viñetas) si la pregunta va dirigida al usuario, o `—`.
+- «Tu nombre» (`prefs.user_name`, se guarda también por defecto) ayuda a reconocer cuándo te preguntan a ti;
+  si está vacío se usa el nombre de la cuenta Google.
+- Las notas se filtran en el navegador con `public/assets/notes.js` (copia de `src/renderer/notes.js`).
+- Al finalizar, `api.php?action=summarize_session` genera el resumen (JSON en `call_sessions.summary`) y
+  actualiza la memoria `memory_items` (pendientes / tareas): crea los nuevos y cierra los que se dieron por hechos.
+  La memoria abierta y los últimos resúmenes entran como contexto en las siguientes sesiones del mismo tipo.
+
 ## Desplegar
 
 ```

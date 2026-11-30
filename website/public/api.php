@@ -2,6 +2,7 @@
 // JSON API for the dashboard. POST only, same-origin, CSRF token in X-CSRF-Token header.
 require dirname(__DIR__) . '/asistente-app/bootstrap.php';
 require dirname(__DIR__) . '/asistente-app/ai.php';
+require dirname(__DIR__) . '/asistente-app/meeting.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -48,11 +49,11 @@ switch ($action) {
         if ($ctx['left'] !== null && $ctx['left'] <= 0) {
             out(['error' => 'No te quedan sesiones gratis. Mejora tu plan.'], 403);
         }
+        $kind = in_array($in['kind'] ?? '', SESSION_KINDS, true) ? $in['kind'] : 'interview';
         $company = trim((string) ($in['company'] ?? ''));
         if ($company === '') {
-            out(['error' => 'La empresa es obligatoria'], 422);
+            out(['error' => is_meeting_kind($kind) ? 'El nombre es obligatorio' : 'La empresa es obligatoria'], 422);
         }
-        $kind = in_array($in['kind'] ?? '', ['interview', 'regular', 'mock'], true) ? $in['kind'] : 'interview';
         $lang = ($in['language'] ?? 'es') === 'en' ? 'en' : 'es';
         $resume = (int) ($in['resume_file_id'] ?? 0) ?: null;
         if ($resume) {
@@ -71,7 +72,16 @@ switch ($action) {
             $resume,
             $ctx['is_free'] ? 1 : 0,
         ]);
-        out(['ok' => true, 'id' => (int) $pdo->lastInsertId(), 'kind' => $kind]);
+        $newId = (int) $pdo->lastInsertId();
+        if (is_meeting_kind($kind) && isset($in['user_name'])) {
+            // Your name (to tell a question addressed to you): saved as a default for every meeting.
+            $st = $pdo->prepare('SELECT default_prefs FROM users WHERE id = ?');
+            $st->execute([$uid]);
+            $d = json_decode((string) $st->fetchColumn(), true) ?: [];
+            $d['user_name'] = clean_prefs(['user_name' => $in['user_name']])['user_name'];
+            $pdo->prepare('UPDATE users SET default_prefs = ? WHERE id = ?')->execute([json_encode($d, JSON_UNESCAPED_UNICODE), $uid]);
+        }
+        out(['ok' => true, 'id' => $newId, 'kind' => $kind]);
 
     case 'start_session':
         $s = $ownSession((int) ($in['id'] ?? 0));
@@ -97,6 +107,9 @@ switch ($action) {
 
     case 'delete_session':
         $s = $ownSession((int) ($in['id'] ?? 0));
+        // Its memory goes too: items it created, and items it had closed reopen.
+        $pdo->prepare('DELETE FROM memory_items WHERE user_id = ? AND session_id = ?')->execute([$uid, $s['id']]);
+        $pdo->prepare('UPDATE memory_items SET done = 0, done_at = NULL, done_session_id = NULL WHERE user_id = ? AND done_session_id = ?')->execute([$uid, $s['id']]);
         $pdo->prepare('DELETE FROM call_sessions WHERE id = ?')->execute([$s['id']]);
         out(['ok' => true]);
 
@@ -183,7 +196,7 @@ switch ($action) {
         foreach (array_slice((array) ($in['items'] ?? []), 0, 50) as $it) {
             $role = $it['role'] ?? '';
             $content = trim((string) ($it['content'] ?? ''));
-            if (!in_array($role, ['interviewer', 'you', 'question', 'answer', 'chat'], true) || $content === '') continue;
+            if (!in_array($role, ['interviewer', 'you', 'question', 'answer', 'chat', 'note'], true) || $content === '') continue;
             $ins->execute([$s['id'], $role, mb_substr($content, 0, 20000), mb_substr((string) ($it['meta'] ?? ''), 0, 40) ?: null]);
             $n++;
         }
@@ -199,17 +212,17 @@ switch ($action) {
 
     case 'set_default_prefs':
         $p = clean_prefs((array) ($in['prefs'] ?? []));
-        $keep = array_intersect_key($p, array_flip(['format', 'length', 'tone', 'star', 'filler', 'auto_answer', 'save_transcript', 'model', 'text_size', 'theme', 'opacity']));
+        $keep = array_intersect_key($p, array_flip(['format', 'length', 'tone', 'star', 'filler', 'auto_answer', 'save_transcript', 'model', 'text_size', 'theme', 'opacity', 'user_name']));
         $pdo->prepare('UPDATE users SET default_prefs = ? WHERE id = ?')->execute([json_encode($keep), $uid]);
         out(['ok' => true]);
 
     case 'update_session':
         $s = $ownSession((int) ($in['id'] ?? 0));
+        $kind = in_array($in['kind'] ?? '', SESSION_KINDS, true) ? $in['kind'] : $s['kind'];
         $company = trim((string) ($in['company'] ?? $s['company']));
         if ($company === '') {
-            out(['error' => 'La empresa es obligatoria'], 422);
+            out(['error' => is_meeting_kind($kind) ? 'El nombre es obligatorio' : 'La empresa es obligatoria'], 422);
         }
-        $kind = in_array($in['kind'] ?? '', ['interview', 'regular', 'mock'], true) ? $in['kind'] : $s['kind'];
         if ($kind === 'mock' && $s['kind'] !== 'mock' && $s['status'] !== 'ready') {
             out(['error' => 'Una llamada iniciada ya no puede convertirse en práctica'], 409);
         }
@@ -221,7 +234,14 @@ switch ($action) {
         }
         $st = $pdo->prepare('SELECT default_prefs FROM users WHERE id = ?');
         $st->execute([$uid]);
-        $p = clean_prefs((array) ($in['prefs'] ?? []), session_prefs($s, $st->fetchColumn() ?: null));
+        $userDefaults = $st->fetchColumn() ?: null;
+        $p = clean_prefs((array) ($in['prefs'] ?? []), session_prefs($s, $userDefaults));
+        if (isset($in['prefs']['user_name'])) {
+            // Your name is the same in every meeting: keep it as a default too.
+            $d = json_decode((string) $userDefaults, true) ?: [];
+            $d['user_name'] = $p['user_name'];
+            $pdo->prepare('UPDATE users SET default_prefs = ? WHERE id = ?')->execute([json_encode($d, JSON_UNESCAPED_UNICODE), $uid]);
+        }
         $lang = ($in['language'] ?? $s['language']) === 'en' ? 'en' : 'es';
         $pdo->prepare('UPDATE call_sessions SET kind = ?, company = ?, role = ?, notes = ?, resume_file_id = ?, language = ?, prefs = ? WHERE id = ?')
             ->execute([
@@ -231,6 +251,43 @@ switch ($action) {
                 $resume, $lang, json_encode($p), $s['id'],
             ]);
         out(['ok' => true, 'prefs' => $p]);
+
+    case 'summarize_session':
+        // Meeting / class: summary + memory of open items (re-running replaces the previous one).
+        $s = $ownSession((int) ($in['id'] ?? 0));
+        if (!is_meeting_kind($s['kind'])) {
+            out(['error' => 'Solo las reuniones y clases tienen resumen'], 422);
+        }
+        $transcript = mb_substr(trim((string) ($in['transcript'] ?? '')), -60000);
+        if ($transcript === '') {
+            $transcript = saved_transcript($pdo, $s);
+        }
+        if (trim($transcript) === '') {
+            out(['error' => $s['kind'] === 'class' ? 'No hay clase para resumir' : 'No hay conversación para resumir'], 422);
+        }
+        session_write_close();
+        set_time_limit(150);
+        $messages = build_summary_messages($s, memory_context($pdo, $uid, $s['kind'], (int) $s['id'], 4), $transcript);
+        try {
+            $raw = gateway_stream($messages, gateway()['model'], 1600, fn(string $d) => null);
+        } catch (Throwable $e) {
+            error_log('asistente summary: ' . $e->getMessage());
+            out(['error' => 'No se pudo generar el resumen: ' . $e->getMessage()], 502);
+        }
+        $json = parse_summary_json($raw);
+        if (!$json) {
+            out(['error' => 'El modelo no devolvió un resumen válido. Intenta de nuevo.'], 502);
+        }
+        out(['ok' => true, 'summary' => apply_summary($pdo, $uid, $s, normalize_summary($json))]);
+
+    case 'set_item_done':
+        $pdo->prepare('UPDATE memory_items SET done = ?, done_at = IF(? = 1, NOW(), NULL), done_session_id = NULL WHERE id = ? AND user_id = ?')
+            ->execute([empty($in['done']) ? 0 : 1, empty($in['done']) ? 0 : 1, (int) ($in['id'] ?? 0), $uid]);
+        out(['ok' => true]);
+
+    case 'delete_item':
+        $pdo->prepare('DELETE FROM memory_items WHERE id = ? AND user_id = ?')->execute([(int) ($in['id'] ?? 0), $uid]);
+        out(['ok' => true]);
 
     default:
         out(['error' => 'Acción desconocida'], 400);
