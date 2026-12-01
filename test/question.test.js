@@ -106,3 +106,33 @@ test('tidyAnswer collapses doubled bullets and blank lines between bullets', () 
   );
   assert.equal(tidyAnswer('Frase.\n\n**Nota** sin viñeta'), 'Frase.\n\n**Nota** sin viñeta');
 });
+
+test('isBackchannel: relleno real de la entrevista ChileCompra (2026-12-01)', () => {
+  for (const t of [
+    'Super. ¿Oye?',
+    'Mm. Super, no te preocupes.',
+    'Mm-hmm. See?',
+    'Oye, Mauricio, sí, sí, sí, completamente. Oye.',
+    'Super, aye.',
+  ]) {
+    assert.ok(isBackchannel(t), t);
+  }
+  // A capital after "." starts a sentence: not a name being addressed.
+  assert.ok(!isBackchannel('Oye. Kubernetes.'));
+  assert.ok(!isBackchannel('Oye, Mauricio, ¿y Kubernetes?'));
+});
+
+test('isRepeatedAnswer: misma respuesta reformulada se descarta', () => {
+  const { isRepeatedAnswer } = require('../src/renderer/question');
+  const bullets = [
+    '• Uso HashiCorp Vault para centralizar secretos en automatizaciones y despliegues, aplicando mínimo privilegio.',
+    '• Implementé pipelines con SAST (SonarQube), DAST (OWASP ZAP) y SCA (Dependency-Check) antes del despliegue.',
+    '• Desarrollé Quality Gates en Jenkins y GitHub Actions para que solo artefactos aprobados pasen a producción.',
+  ].join('\n');
+  const a = 'Me manejo principalmente en AWS con Security Hub y GuardDuty.\n' + bullets;
+  const b = 'He trabajado con AWS Security Hub, GuardDuty y AWS Config para gobernanza continua.\n' + bullets;
+  assert.ok(isRepeatedAnswer(b, [a]));
+  const other = '• Terraform con módulos reutilizables para VPC, ECS y RDS.\n• Estado remoto en S3 con bloqueo.\n• Pipelines que validan, planifican y aplican cambios de infraestructura.';
+  assert.ok(!isRepeatedAnswer(other, [a]));
+  assert.ok(!isRepeatedAnswer('• [tu dato]', [a]));
+});

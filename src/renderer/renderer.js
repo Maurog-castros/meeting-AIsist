@@ -415,6 +415,12 @@ function isRepeatedLiveNote(a) {
   const open = (memory.items || []).filter((it) => !it.done && (it.kind || 'meeting') === kind).map((it) => it.text);
   return window.Notes.isRepeatedNote(a.text, previous, open);
 }
+// Interview: an automatic answer that mostly repeats one of the last few
+// (the interviewer kept talking about the same question) adds nothing.
+function isRepeatedAutoAnswer(a) {
+  const previous = answers.filter((x) => x !== a && x.done && x.who === a.who && x.mode !== 'screenshot').slice(-4).map((x) => x.text);
+  return window.Question.isRepeatedAnswer(a.text, previous);
+}
 function onGatewaySuggestion(who, m) {
   if (ignoredSuggestions.has(m.id)) {
     if (m.status !== 'start' && m.status !== 'delta') ignoredSuggestions.delete(m.id);
@@ -455,6 +461,8 @@ function onGatewaySuggestion(who, m) {
     if (isMeeting() && a.mode !== 'screenshot') {
       if (window.Notes.isReply(a.text)) a.mode = 'reply'; // a question to you: keep the whole answer
       else if (isRepeatedLiveNote(a)) { removeAnswer(a); setStatus(idleStatus()); return; }
+    } else if (a.mode === 'auto' && isRepeatedAutoAnswer(a)) {
+      removeAnswer(a); setStatus(idleStatus()); return; // same answer again: keep the one on screen
     }
     // The interviewer's matching phrase may only arrive after the echo started.
     if (who === 'me' && isEchoOfThem(a.question)) { removeAnswer(a); setStatus(idleStatus()); return; }

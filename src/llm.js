@@ -94,11 +94,11 @@ function formatRulesFor(context) {
     ],
     script: [
       '- FORMATO: SIEMPRE empieza con una frase inicial natural (sin viñeta) que responde directo, y luego una lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
-      '- Cada viñeta debe expresar una sola idea fácil de decir en voz alta.',
+      '- Cada viñeta debe expresar una sola idea fácil de decir en voz alta, en máximo 20 palabras.',
     ],
     bullets: [
       '- FORMATO: lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
-      '- Cada viñeta es una idea para decir con tus propias palabras, no una frase para leer.',
+      '- Cada viñeta es una idea para decir con tus propias palabras, no una frase para leer: máximo 20 palabras, sin subtítulos en negrita (salvo los de STAR).',
     ],
   }[format];
   if (context && context.responseStar === true) {
@@ -225,13 +225,16 @@ function buildInstructions(context, role) {
       '- Alineada a las FUNCIONES DEL CARGO y respaldada por el CV cuando aplique.',
       '- Si el entrevistador ya describió el cargo, el equipo o la tecnología (ej. "todo es GCP"), eso manda sobre la DESCRIPCION DEL CARGO cargada: no hables de tecnologías o equipos que él descartó.',
       '- No repitas un logro, cifra o proyecto que ya usaste en respuestas anteriores de esta entrevista: elige otra experiencia del CV o menciónalo en una frase ("como te comenté…").',
+      '- Si la última intervención solo continúa o completa una pregunta que ya respondiste (el entrevistador sigue hablando de lo mismo), responde "—": no repitas ni reformules la respuesta anterior.',
     ];
   return [
     ...header,
     '- Concreta y natural. Sin relleno, preámbulos, jerga corporativa ni datos inventados.',
     `- Límite estricto: ${responseChars} caracteres. Termina la idea antes de alcanzar el límite.`,
     '- NUNCA inventes empresas, proyectos, cifras, porcentajes ni tecnologías que no aparezcan en el CV.',
-    '- NUNCA inventes datos personales del candidato (pretensión de renta, disponibilidad o fecha de ingreso, nombres de personas con quienes habló): escribe "[tu dato]" para que el candidato lo complete.',
+    '- NUNCA inventes datos personales del candidato (pretensión de renta, disponibilidad o fecha de ingreso, si está en otros procesos de selección, por qué dejó un trabajo, nombres de personas con quienes habló): escribe "[tu dato]" para que el candidato lo complete. Ante ese tipo de pregunta, responde con una sola viñeta breve con "[tu dato]".',
+    candidate ? null : '- Si preguntan si has trabajado con una tecnología, nube o herramienta que NO aparece en el CV, no afirmes ni niegues esa experiencia: la primera viñeta es "[tu dato] experiencia con <tecnología>" y el resto conecta con lo transferible que sí está en el CV.',
+    '- No extrapoles el CV: un curso o certificación no es experiencia laboral (una certificación de Azure ML no es "trabajé con Azure"), y una cifra solo se usa en el logro donde aparece.',
     hasCv || candidate
       ? null
       : '- No hay CV: responde igual en primera persona con un enfoque general y creíble (cómo lo abordo, qué priorizo), sin inventar empresas, nombres de proyectos ni cifras.',

@@ -91,11 +91,45 @@
     'bueno', 'genial', 'entiendo', 'entendido', 'correcto', 'buenisimo', 'buenisima', 'listo', 'dale', 'gracias',
     'muchas', 'excelente', 'interesante', 'de', 'acuerdo', 'yes', 'yeah', 'right', 'sure', 'cierto', 'obvio',
     'efectivamente', 'maravilloso', 'pues', 'okis', 'sale', 'y', 'eso', 'no', 'hay', 'problema',
+    'oye', 'oiga', 'mira', 'ahi', 'te', 'preocupes', 'preocupe', 'completamente', 'totalmente',
+    'see', 'aye', 'alright', 'all',
   ]);
+  // A name said mid-phrase ("Oye, Mauricio, sí, completamente") is the person
+  // being addressed, not content: a capitalised word after a comma or space
+  // (not after ".", where capitals start a new sentence: "Exacto. Plataforma.").
+  function addressedNames(text) {
+    const s = String(text || '');
+    const out = new Set();
+    for (const m of s.matchAll(/\p{Lu}\p{Ll}+/gu)) {
+      const before = s.slice(0, m.index).trimEnd();
+      if (before && !/[.!?¿¡]$/.test(before)) out.add(words(m[0])[0]);
+    }
+    return out;
+  }
   function isBackchannel(text) {
     const w = words(text);
     if (!w.length) return true;
-    return w.length <= 6 && w.every((x) => FILLER.has(x));
+    if (w.length > 8) return false;
+    const names = addressedNames(text);
+    const unknown = w.filter((x) => !FILLER.has(x));
+    return unknown.length === 0 || (unknown.length === 1 && names.has(unknown[0]));
+  }
+
+  // Two suggested answers that say mostly the same thing (the interviewer kept
+  // talking about the same question, or the model repeated itself).
+  function answerWords(text) {
+    return new Set(words(text).filter((x) => x.length >= 4));
+  }
+  function isRepeatedAnswer(text, previous) {
+    const own = answerWords(text);
+    if (own.size < 6) return false;
+    return (previous || []).some((p) => {
+      const other = answerWords(p);
+      if (other.size < 6) return false;
+      let hits = 0;
+      for (const x of own) if (other.has(x)) hits++;
+      return hits / Math.min(own.size, other.size) >= 0.7;
+    });
   }
 
   // The microphone picks up the interviewer through the speakers: a "me"
@@ -147,5 +181,5 @@
     return out;
   }
 
-  return { needsAnswer, isAskedQuestion, isClearQuestionEnd, isBackchannel, isEcho, tidyAnswer, extractQuestions };
+  return { needsAnswer, isAskedQuestion, isClearQuestionEnd, isBackchannel, isRepeatedAnswer, isEcho, tidyAnswer, extractQuestions };
 });
