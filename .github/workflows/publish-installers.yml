@@ -1,0 +1,50 @@
+name: Publicar instaladores en el hosting
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      FTPS_HOST:
+        required: true
+      FTPS_USER:
+        required: true
+      FTPS_PASSWORD:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag del release con los tres instaladores
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asistente-installers
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar los instaladores del mismo release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download --dir installers \
+            --pattern 'ParakeetAI-Setup.exe' \
+            --pattern 'ParakeetAI-arm64.dmg' \
+            --pattern 'ParakeetAI-x64.dmg' -- "$TAG"
+      - name: Publicar por FTPS y verificar descargas públicas
+        env:
+          FTPS_HOST: ${{ secrets.FTPS_HOST }}
+          FTPS_USER: ${{ secrets.FTPS_USER }}
+          FTPS_PASSWORD: ${{ secrets.FTPS_PASSWORD }}
+        run: python3 website/deploy/publish_installers.py installers

@@ -55,8 +55,12 @@ npm run setup:win
 ```
 
 Genera `dist/ParakeetAI-Setup.exe` (instalador NSIS, sin `.env`: cada usuario carga su `claves.env` desde
-⚙ Configuración). Subirlo a `/home/maurocastro/asistente.maurocastro.cl/descargas/ParakeetAI-Setup.exe`;
-el zip de deploy no incluye `descargas/`.
+⚙ Configuración). Adjunta el `.exe` al release del mismo tag que los `.dmg`.
+
+El workflow «Instalador Mac (.dmg)» publica los tres instaladores por FTPS en
+`asistente.maurocastro.cl/descargas/` después de adjuntar los `.dmg` al release.
+Si Windows se adjunta después, ejecuta «Publicar instaladores en el hosting»
+con ese tag. El zip de deploy no incluye `descargas/`.
 
 `public/descargar.php` (enlazada desde el menú lateral y el login) detecta el sistema operativo —y en Mac el
 chip, cuando el navegador lo dice— y ofrece primero el instalador adecuado. Lista lo que exista en `descargas/`:

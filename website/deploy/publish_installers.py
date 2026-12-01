@@ -1,0 +1,65 @@
+"""Publish a complete set of release installers to the download directory."""
+
+import os
+import ssl
+import sys
+from ftplib import FTP_TLS
+from pathlib import Path
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+
+INSTALLERS = (
+    "ParakeetAI-Setup.exe",
+    "ParakeetAI-arm64.dmg",
+    "ParakeetAI-x64.dmg",
+)
+BASE_URL = "https://asistente.maurocastro.cl/descargas/"
+
+
+def publish(directory):
+    files = [directory / name for name in INSTALLERS]
+    sizes = {file.name: file.stat().st_size for file in files}
+    if not all(sizes.values()):
+        raise ValueError("El release contiene un instalador vacío")
+
+    with FTP_TLS(context=ssl.create_default_context(), timeout=120) as ftp:
+        ftp.connect(os.environ["FTPS_HOST"], 21)
+        ftp.login(os.environ["FTPS_USER"], os.environ["FTPS_PASSWORD"])
+        ftp.prot_p()
+        ftp.cwd("descargas")
+        ftp.voidcmd("TYPE I")
+        pending = {}
+        try:
+            for file in files:
+                temporary = f".{file.name}.{uuid4().hex}.part"
+                pending[file.name] = temporary
+                with file.open("rb") as source:
+                    ftp.storbinary(f"STOR {temporary}", source, blocksize=256 * 1024)
+                if ftp.size(temporary) != sizes[file.name]:
+                    raise OSError(f"Carga incompleta: {file.name}")
+            for name in INSTALLERS:
+                ftp.rename(pending[name], name)
+                del pending[name]
+        finally:
+            for temporary in pending.values():
+                try:
+                    ftp.delete(temporary)
+                except Exception:
+                    print(f"No se pudo eliminar {temporary}", file=sys.stderr)
+
+    for name, size in sizes.items():
+        request = Request(BASE_URL + name, method="HEAD")
+        with urlopen(request, timeout=30) as response:
+            if response.status != 200 or response.headers.get("Content-Length") != str(size):
+                raise OSError(f"Descarga pública no coincide: {name}")
+        print(f"{name}: HTTP 200, {size} bytes")
+
+
+if __name__ == "__main__":
+    try:
+        publish(Path(sys.argv[1]))
+    except Exception as error:
+        # FTP responses can echo account details. Never log the server response.
+        print(f"Publicación fallida ({type(error).__name__})", file=sys.stderr)
+        sys.exit(1)

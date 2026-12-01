@@ -109,3 +109,13 @@ jobs:
             gh release create "$TAG" --verify-tag --title "ParakeetAI $TAG" --generate-notes
           fi
           gh release upload "$TAG" ParakeetAI-*.dmg --clobber
+
+  publish:
+    needs: release
+    uses: ./.github/workflows/publish-installers.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+    secrets:
+      FTPS_HOST: ${{ secrets.FTPS_HOST }}
+      FTPS_USER: ${{ secrets.FTPS_USER }}
+      FTPS_PASSWORD: ${{ secrets.FTPS_PASSWORD }}
