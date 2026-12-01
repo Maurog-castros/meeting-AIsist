@@ -35,8 +35,10 @@ quit_app() {
 finish() {
   # Configuración inicial: un asistente.conf junto a este instalador se copia a
   # ~/Documents/meeting-AIsist solo si el usuario aún no tiene uno.
+  # Si existe la config de ParakeetAI, la app la migra al abrirse: no la tapes.
   CONF_DIR="$HOME/Documents/meeting-AIsist"
-  if [ -f "$DIR/asistente.conf" ] && [ ! -f "$CONF_DIR/asistente.conf" ]; then
+  LEGACY_CONF="$HOME/Documents/ParakeetAI/asistente.conf"
+  if [ -f "$DIR/asistente.conf" ] && [ ! -f "$CONF_DIR/asistente.conf" ] && [ ! -f "$LEGACY_CONF" ]; then
     mkdir -p "$CONF_DIR"
     cp "$DIR/asistente.conf" "$CONF_DIR/asistente.conf"
     echo "Configuración inicial copiada a $CONF_DIR/asistente.conf"

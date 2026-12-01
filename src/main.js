@@ -17,21 +17,43 @@ const updateCheck = require('./updateCheck');
 
 const APP_NAME = 'meeting-AIsist';
 const LEGACY_APP_NAME = 'ParakeetAI';
+// Before the rename, userData was named after package.json: "parakeet-mvp"
+// (Windows / dev, no productName) or "ParakeetAI" (Mac productName).
+const LEGACY_USERDATA_NAMES = ['parakeet-mvp', LEGACY_APP_NAME];
+const MIGRATION_MARK = '.migrated-from-parakeetai';
+// Chromium caches and lock files: regenerated, and locked while an old copy runs.
+const MIGRATION_SKIP = new Set(['Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache',
+  'DawnWebGPUCache', 'GrShaderCache', 'ShaderCache', 'Crashpad', 'blob_storage', 'LOCK', 'lockfile',
+  'SingletonLock', 'SingletonSocket', 'SingletonCookie', 'DevToolsActivePort']);
 
-// One-time, non-destructive migration. Keep the legacy directory as rollback.
-function migrateLegacyDocuments() {
-  const documents = app.getPath('documents');
-  const legacyDir = path.join(documents, LEGACY_APP_NAME);
-  const currentDir = path.join(documents, APP_NAME);
+// One-time, non-destructive migration: copies legacy folders into the new one
+// without overwriting files already there. The legacy folders stay as rollback.
+// A marker (written only after a full copy) makes it run once; a partial copy
+// (e.g. a file locked by the old app still running) is retried next launch.
+function migrateDir(sources, target) {
+  const found = sources.filter((s) => path.resolve(s) !== path.resolve(target) && fs.existsSync(s));
+  if (!found.length || fs.existsSync(path.join(target, MIGRATION_MARK))) return;
   try {
-    if (!fs.existsSync(currentDir) && fs.existsSync(legacyDir)) {
-      fs.cpSync(legacyDir, currentDir, { recursive: true, errorOnExist: false });
-      console.log(`[migration] ${LEGACY_APP_NAME} -> ${APP_NAME}`);
+    fs.mkdirSync(target, { recursive: true });
+    for (const src of found) {
+      fs.cpSync(src, target, {
+        recursive: true, force: false, errorOnExist: false,
+        filter: (p) => !MIGRATION_SKIP.has(path.basename(p)),
+      });
+      console.log(`[migration] ${src} -> ${target}`);
     }
-  } catch (e) { console.log('[migration]', e.message); }
+    fs.writeFileSync(path.join(target, MIGRATION_MARK), found.join('\n') + '\n');
+  } catch (e) { console.log('[migration]', target, e.message); }
 }
 
-migrateLegacyDocuments();
+function migrateLegacyData() {
+  const documents = app.getPath('documents');
+  migrateDir([path.join(documents, LEGACY_APP_NAME)], path.join(documents, APP_NAME));
+  const appData = app.getPath('appData');
+  migrateDir(LEGACY_USERDATA_NAMES.map((n) => path.join(appData, n)), app.getPath('userData'));
+}
+
+migrateLegacyData();
 
 // --- minimal .env loader (no dependency) ---
 // Access keys come from Documents/meeting-AIsist/claves.env (handed to each user
