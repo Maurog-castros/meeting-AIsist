@@ -54,7 +54,7 @@ con el Administrador de archivos de cPanel y extraerlo ahí mismo (sobrescribe c
 npm run setup:win
 ```
 
-Genera `dist/ParakeetAI-Setup.exe` (instalador NSIS, sin `.env`: cada usuario carga su `claves.env` desde
+Genera `dist/meeting-AIsist-Setup.exe` (instalador NSIS, sin `.env`: cada usuario carga su `claves.env` desde
 ⚙ Configuración). Adjunta el `.exe` al release del mismo tag que los `.dmg`.
 
 El workflow «Instalador Mac (.dmg)» publica los tres instaladores por FTPS en
@@ -64,5 +64,5 @@ con ese tag. El zip de deploy no incluye `descargas/`.
 
 `public/descargar.php` (enlazada desde el menú lateral y el login) detecta el sistema operativo —y en Mac el
 chip, cuando el navegador lo dice— y ofrece primero el instalador adecuado. Lista lo que exista en `descargas/`:
-`ParakeetAI-Setup.exe`, `ParakeetAI-arm64.dmg` (chip Apple) y `ParakeetAI-x64.dmg` (Intel; los .dmg salen
+`meeting-AIsist-Setup.exe`, `meeting-AIsist-arm64.dmg` (chip Apple) y `meeting-AIsist-x64.dmg` (Intel; los .dmg salen
 del workflow «Instalador Mac (.dmg)» de GitHub Actions).

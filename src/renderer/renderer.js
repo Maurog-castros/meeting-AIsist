@@ -773,7 +773,7 @@ async function startSource(who) {
       // track that is already 'ended' and never delivers samples (no error).
       if (at.readyState === 'ended') {
         throw new Error(IS_MAC
-          ? 'macOS bloqueó el audio del sistema. Activa ParakeetAI en Ajustes > Privacidad y seguridad > Grabación de pantalla y audio del sistema, y reabre la app.'
+          ? 'macOS bloqueó el audio del sistema. Activa meeting-AIsist en Ajustes > Privacidad y seguridad > Grabación de pantalla y audio del sistema, y reabre la app.'
           : 'la pista de audio del sistema terminó al iniciar');
       }
       try { await at.applyConstraints(noDsp); } catch (_) {}

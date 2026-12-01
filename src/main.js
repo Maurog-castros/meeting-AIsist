@@ -15,12 +15,30 @@ const sessionUpload = require('./sessionUpload');
 const desktopAuth = require('./desktopAuth');
 const updateCheck = require('./updateCheck');
 
+const APP_NAME = 'meeting-AIsist';
+const LEGACY_APP_NAME = 'ParakeetAI';
+
+// One-time, non-destructive migration. Keep the legacy directory as rollback.
+function migrateLegacyDocuments() {
+  const documents = app.getPath('documents');
+  const legacyDir = path.join(documents, LEGACY_APP_NAME);
+  const currentDir = path.join(documents, APP_NAME);
+  try {
+    if (!fs.existsSync(currentDir) && fs.existsSync(legacyDir)) {
+      fs.cpSync(legacyDir, currentDir, { recursive: true, errorOnExist: false });
+      console.log(`[migration] ${LEGACY_APP_NAME} -> ${APP_NAME}`);
+    }
+  } catch (e) { console.log('[migration]', e.message); }
+}
+
+migrateLegacyDocuments();
+
 // --- minimal .env loader (no dependency) ---
-// Access keys come from Documents/ParakeetAI/claves.env (handed to each user
+// Access keys come from Documents/meeting-AIsist/claves.env (handed to each user
 // privately and loaded from ⚙ Configuración) and, as a fallback, from the .env
 // bundled next to the app. The public .dmg carries no keys.
 const KEYS_NAME = 'claves.env';
-function keysFile() { return path.join(app.getPath('documents'), 'ParakeetAI', KEYS_NAME); }
+function keysFile() { return path.join(app.getPath('documents'), APP_NAME, KEYS_NAME); }
 function parseEnv(text) {
   const out = {};
   for (const line of String(text || '').split(/\r?\n/)) {
@@ -47,7 +65,7 @@ loadEnv();
 // window is hidden) would fail to register shortcuts and lock the cache.
 // Instead, quit it and bring the existing window back.
 if (!app.requestSingleInstanceLock()) {
-  console.log('ParakeetAI ya está abierto: se muestra la ventana existente.');
+  console.log('meeting-AIsist ya está abierto: se muestra la ventana existente.');
   app.quit();
   process.exit(0);
 }
@@ -89,7 +107,7 @@ function normalizeTransparency(v) {
   return Number.isFinite(n) ? Math.min(MAX_TRANSPARENCY, Math.max(0, n)) : 0;
 }
 // Settings live in asistente.conf, a plain-text file the user can open and
-// edit: Documents/ParakeetAI/asistente.conf in the installed app (next to the
+// edit: Documents/meeting-AIsist/asistente.conf in the installed app (next to the
 // transcripts, survives updates), the project root in development.
 // First launch without it: a template asistente.conf placed next to the .exe
 // (Windows) or bundled by the Mac installer seeds it; otherwise the older
@@ -97,7 +115,7 @@ function normalizeTransparency(v) {
 const CONF_NAME = 'asistente.conf';
 function confFile() {
   return app.isPackaged
-    ? path.join(app.getPath('documents'), 'ParakeetAI', CONF_NAME)
+    ? path.join(app.getPath('documents'), APP_NAME, CONF_NAME)
     : path.join(__dirname, '..', CONF_NAME);
 }
 function confSeeds() {
@@ -316,9 +334,9 @@ function updateTray() {
   const visible = !!(win && win.isVisible() && !win.isMinimized());
   const live = liveState.them || liveState.me;
   tray.setImage(trayIcon(live ? 'live' : 'idle', !visible));
-  tray.setToolTip('ParakeetAI · ' + stateText() + (visible ? '' : '\nVentana oculta — ' + MOD + '+Shift+Space o clic aquí'));
+  tray.setToolTip('meeting-AIsist · ' + stateText() + (visible ? '' : '\nVentana oculta — ' + MOD + '+Shift+Space o clic aquí'));
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'ParakeetAI · ' + stateText(), enabled: false },
+    { label: 'meeting-AIsist · ' + stateText(), enabled: false },
     { type: 'separator' },
     { label: visible ? 'Ocultar asistente' : 'Mostrar asistente', accelerator: 'CommandOrControl+Shift+Space', click: toggleVisible },
     { label: 'Paso del ratón (click-through)', type: 'checkbox', checked: clickThrough,
@@ -354,14 +372,14 @@ async function runUpdateCheck(manual) {
     if (r.checked) writeUpdateState(r.state);
     if (r.checked) console.log('[update] actual', app.getVersion(), '| nueva:', r.update ? r.update.version : 'no');
     if (!r.update) {
-      if (manual) await dialog.showMessageBox({ type: 'info', title: 'ParakeetAI', message: 'Tienes la última versión (v' + app.getVersion() + ').' });
+      if (manual) await dialog.showMessageBox({ type: 'info', title: 'meeting-AIsist', message: 'Tienes la última versión (v' + app.getVersion() + ').' });
       return;
     }
     const u = r.update;
     const { response } = await dialog.showMessageBox({
       type: 'info',
       title: 'Actualización disponible',
-      message: 'Hay una nueva versión de ParakeetAI: v' + u.version + ' (tienes v' + app.getVersion() + ').',
+      message: 'Hay una nueva versión de meeting-AIsist: v' + u.version + ' (tienes v' + app.getVersion() + ').',
       detail: u.notes || undefined,
       buttons: ['Descargar', 'Más tarde', 'Omitir esta versión'],
       defaultId: 0,
@@ -371,7 +389,7 @@ async function runUpdateCheck(manual) {
     if (response === 2) writeUpdateState({ ...readUpdateState(), skipped: u.version });
   } catch (e) {
     console.log('[update] error:', e.message);
-    if (manual) dialog.showMessageBox({ type: 'warning', title: 'ParakeetAI', message: 'No se pudo buscar actualizaciones.', detail: e.message });
+    if (manual) dialog.showMessageBox({ type: 'warning', title: 'meeting-AIsist', message: 'No se pudo buscar actualizaciones.', detail: e.message });
   } finally {
     updateBusy = false;
   }
@@ -395,7 +413,7 @@ function hideWindow() {
     hideTipShown = true;
     try {
       tray.displayBalloon({
-        title: 'ParakeetAI sigue activo',
+        title: 'meeting-AIsist sigue activo',
         content: stateText() + '. Vuelve con Ctrl+Shift+Space o con el punto de la bandeja (flecha ^ junto al reloj).',
         noSound: true,
       });
@@ -460,7 +478,7 @@ app.on('will-quit', () => globalShortcut.unregisterAll());
 
 // --- IPC ---
 // ⚙ Configuración > Claves de acceso: copy the chosen file to
-// Documents/ParakeetAI/claves.env, apply it and reload the window so every
+// Documents/meeting-AIsist/claves.env, apply it and reload the window so every
 // connection picks up the new keys.
 const REQUIRED_KEYS = ['IAMIKO_TOKEN', 'STT_TOKEN'];
 function keysInfo() {
@@ -469,7 +487,7 @@ function keysInfo() {
 ipcMain.handle('keys-info', () => keysInfo());
 ipcMain.handle('import-keys', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: 'Elige el archivo de claves de ParakeetAI',
+    title: 'Elige el archivo de claves de meeting-AIsist',
     properties: ['openFile', 'showHiddenFiles'],
     filters: [{ name: 'Claves', extensions: ['env', 'txt'] }, { name: 'Todos los archivos', extensions: ['*'] }],
   });
@@ -612,12 +630,12 @@ ipcMain.handle('tts', async (_e, text) => {
 // sessionFiles.js). The renderer pushes a snapshot on every change; the
 // transcript is rewritten in place every LOG_AUTOSAVE_MS (if changed), on
 // "Limpiar" (then a new session starts) and when the app quits.
-// Default: dev <project>/transcripciones; packaged Documents/ParakeetAI/transcripciones,
+// Default: dev <project>/transcripciones; packaged Documents/meeting-AIsist/transcripciones,
 // outside the app folder so rebuilding/replacing dist never deletes them.
 // The user can pick another location in Configuración (context.logDir).
 function defaultLogDir() {
   return app.isPackaged
-    ? path.join(app.getPath('documents'), 'ParakeetAI', 'transcripciones')
+    ? path.join(app.getPath('documents'), APP_NAME, 'transcripciones')
     : path.join(__dirname, '..', 'transcripciones');
 }
 function logRoot() { return context.logDir || defaultLogDir(); }

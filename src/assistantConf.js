@@ -143,7 +143,7 @@ function serialize(ctx) {
   const c = ctx || {};
   const one = (v) => String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim();
   const lines = [
-    '# asistente.conf · configuración de ParakeetAI',
+    '# asistente.conf · configuración de meeting-AIsist',
     '# La app lo lee al abrirse y lo reescribe cuando guardas en ⚙ Configuración.',
     '# Puedes editarlo a mano con la app cerrada (o reabre ⚙ Configuración para recargarlo).',
     '# Valores: modo = entrevista | reunion | clase · formato = guion | guion + viñetas | viñetas',

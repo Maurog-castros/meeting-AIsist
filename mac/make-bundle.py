@@ -1,4 +1,4 @@
-"""Assemble dist/ParakeetAI-Mac.zip from Windows: app sources + .env + Mac
+"""Assemble dist/meeting-AIsist-Mac.zip from Windows: app sources + .env + Mac
 installer. The .command keeps its executable bit (unix mode in the zip) and all
 text files are written with LF endings so bash on macOS can run them.
 
@@ -10,14 +10,14 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAC = os.path.join(ROOT, 'mac')
-OUT = os.path.join(ROOT, 'dist', 'ParakeetAI-Mac.zip')
-TOP = 'ParakeetAI-Mac'
+OUT = os.path.join(ROOT, 'dist', 'meeting-AIsist-Mac.zip')
+TOP = 'meeting-AIsist-Mac'
 TEXT_EXT = {'.js', '.json', '.html', '.css', '.txt', '.md', '.command', '.env', ''}
 
 files = []  # (source path, path inside zip, executable)
 for name in ('package.json', 'build.js', 'LEEME.txt'):
     files.append((os.path.join(MAC, name), name, False))
-files.append((os.path.join(MAC, 'Instalar ParakeetAI.command'), 'Instalar ParakeetAI.command', True))
+files.append((os.path.join(MAC, 'Instalar meeting-AIsist.command'), 'Instalar meeting-AIsist.command', True))
 
 env = os.path.join(ROOT, '.env')
 if not os.path.isfile(env):

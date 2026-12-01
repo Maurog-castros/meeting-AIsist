@@ -1,15 +1,15 @@
 #!/bin/bash
-# Instalador de ParakeetAI para macOS (Apple Silicon e Intel).
+# Instalador de meeting-AIsist para macOS (Apple Silicon e Intel).
 # Primera vez: construye la app en este Mac (Electron ~100 MB), la firma
 # localmente y la copia a ~/Applications. Actualizaciones: si la app instalada
 # usa la misma versión de Electron, solo reemplaza el código (segundos).
 set -euo pipefail
 cd "$(dirname "$0")"
 DIR="$(pwd)"
-DEST="$HOME/Applications/ParakeetAI.app"
+DEST="$HOME/Applications/meeting-AIsist.app"
 RES="Contents/Resources/app"
 
-echo "== ParakeetAI · instalador para Mac =="
+echo "== meeting-AIsist · instalador para Mac =="
 
 # 1) Requisitos de sistema: macOS 14.2+ para captar el audio del sistema.
 OSV="$(sw_vers -productVersion)"
@@ -24,18 +24,18 @@ fi
 STAMP="$(cat package.json build.js | shasum -a 256 | cut -d' ' -f1)"
 
 quit_app() {
-  if pgrep -x ParakeetAI >/dev/null 2>&1; then
-    echo "Cerrando ParakeetAI…"
-    osascript -e 'quit app "ParakeetAI"' >/dev/null 2>&1 || true
+  if pgrep -x meeting-AIsist >/dev/null 2>&1; then
+    echo "Cerrando meeting-AIsist…"
+    osascript -e 'quit app "meeting-AIsist"' >/dev/null 2>&1 || true
     sleep 2
-    pkill -x ParakeetAI >/dev/null 2>&1 || true
+    pkill -x meeting-AIsist >/dev/null 2>&1 || true
   fi
 }
 
 finish() {
   # Configuración inicial: un asistente.conf junto a este instalador se copia a
-  # ~/Documents/ParakeetAI solo si el usuario aún no tiene uno.
-  CONF_DIR="$HOME/Documents/ParakeetAI"
+  # ~/Documents/meeting-AIsist solo si el usuario aún no tiene uno.
+  CONF_DIR="$HOME/Documents/meeting-AIsist"
   if [ -f "$DIR/asistente.conf" ] && [ ! -f "$CONF_DIR/asistente.conf" ]; then
     mkdir -p "$CONF_DIR"
     cp "$DIR/asistente.conf" "$CONF_DIR/asistente.conf"
@@ -44,20 +44,20 @@ finish() {
   echo ""
   echo "Listo: $1"
   echo "Si el botón 🖥 o 📸 da error de permiso: Ajustes del Sistema > Privacidad y seguridad >"
-  echo "Grabación de pantalla y audio del sistema > activa ParakeetAI, y reabre la app."
+  echo "Grabación de pantalla y audio del sistema > activa meeting-AIsist, y reabre la app."
   open "$DEST"
 }
 
 # 2) Actualización rápida: misma base -> reemplazar src/ y .env, volver a firmar.
 if [ -f "$DEST/$RES/.build-stamp" ] && [ "$(cat "$DEST/$RES/.build-stamp")" = "$STAMP" ]; then
-  echo "ParakeetAI ya está instalado: actualizando solo el código…"
+  echo "meeting-AIsist ya está instalado: actualizando solo el código…"
   quit_app
   rm -rf "$DEST/$RES/src"
   cp -R src "$DEST/$RES/src"
   cp .env "$DEST/$RES/.env"
   # Firma solo el paquete exterior (Electron no cambió y ya está firmado).
   codesign --force --sign - "$DEST"
-  finish "ParakeetAI actualizado."
+  finish "meeting-AIsist actualizado."
   exit 0
 fi
 
@@ -82,8 +82,8 @@ echo "Node $(node -v)"
 
 echo "Instalando dependencias (la primera vez tarda unos minutos)…"
 npm install --no-audit --no-fund
-echo "Construyendo ParakeetAI.app…"
-APP_SRC="$(node build.js | tail -n 1)/ParakeetAI.app"
+echo "Construyendo meeting-AIsist.app…"
+APP_SRC="$(node build.js | tail -n 1)/meeting-AIsist.app"
 [ -f "$APP_SRC/$RES/.env" ] || { echo "ERROR: falta .env dentro de la app"; exit 1; }
 echo "$STAMP" > "$APP_SRC/$RES/.build-stamp"
 
@@ -95,4 +95,4 @@ quit_app
 mkdir -p "$HOME/Applications"
 rm -rf "$DEST"
 cp -R "$APP_SRC" "$HOME/Applications/"
-finish "ParakeetAI instalado en ~/Applications (Aplicaciones de tu usuario)."
+finish "meeting-AIsist instalado en ~/Applications (Aplicaciones de tu usuario)."

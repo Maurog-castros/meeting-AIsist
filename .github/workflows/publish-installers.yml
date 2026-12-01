@@ -39,9 +39,9 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh release download --dir installers \
-            --pattern 'ParakeetAI-Setup.exe' \
-            --pattern 'ParakeetAI-arm64.dmg' \
-            --pattern 'ParakeetAI-x64.dmg' -- "$TAG"
+            --pattern 'meeting-AIsist-Setup.exe' \
+            --pattern 'meeting-AIsist-arm64.dmg' \
+            --pattern 'meeting-AIsist-x64.dmg' -- "$TAG"
       - name: Publicar por FTPS y verificar descargas públicas
         env:
           FTPS_HOST: ${{ secrets.FTPS_HOST }}

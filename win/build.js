@@ -1,5 +1,5 @@
 'use strict';
-// Builds dist/ParakeetAI-win32-x64/ParakeetAI.exe (+ a .zip of that folder).
+// Builds dist/meeting-AIsist-win32-x64/meeting-AIsist.exe (+ a .zip of that folder).
 // Usage (repo root):  npm run dist:win
 // The .env in the repo root is bundled next to the app (asar off, main.js reads
 // ../.env), so the zip carries your keys: share it privately.
@@ -14,15 +14,15 @@ const ROOT = path.join(__dirname, '..');
   const { packager } = await import('@electron/packager'); // ESM-only package
   const [out] = await packager({
     dir: ROOT,
-    name: 'ParakeetAI',
-    executableName: 'ParakeetAI',
+    name: 'meeting-AIsist',
+    executableName: 'meeting-AIsist',
     platform: 'win32',
     arch: 'x64',
     out: path.join(ROOT, 'dist'),
     overwrite: true,
     asar: false,
     prune: true,
-    win32metadata: { ProductName: 'ParakeetAI', FileDescription: 'ParakeetAI', CompanyName: 'ParakeetAI' },
+    win32metadata: { ProductName: 'meeting-AIsist', FileDescription: 'meeting-AIsist', CompanyName: 'meeting-AIsist' },
     ignore: [
       // No runtime dependencies: everything in node_modules is dev-only.
       /^\/(dist|mac|win|test|transcripciones|node_modules)($|\/)/,

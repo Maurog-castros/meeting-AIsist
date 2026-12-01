@@ -1,5 +1,5 @@
 'use strict';
-// Builds the public Windows installer: dist/ParakeetAI-Setup.exe
+// Builds the public Windows installer: dist/meeting-AIsist-Setup.exe
 // Usage (repo root):  npm run setup:win
 //
 // Unlike dist:win, this NEVER bundles .env: the installer is meant to be
@@ -16,8 +16,8 @@ const pkg = require(path.join(ROOT, 'package.json'));
   const { packager } = await import('@electron/packager'); // ESM-only package
   const [appDir] = await packager({
     dir: ROOT,
-    name: 'ParakeetAI',
-    executableName: 'ParakeetAI',
+    name: 'meeting-AIsist',
+    executableName: 'meeting-AIsist',
     platform: 'win32',
     arch: 'x64',
     out: path.join(OUT, 'public'),
@@ -25,7 +25,7 @@ const pkg = require(path.join(ROOT, 'package.json'));
     asar: false,
     prune: true,
     appVersion: pkg.version,
-    win32metadata: { ProductName: 'ParakeetAI', FileDescription: 'ParakeetAI', CompanyName: 'ParakeetAI' },
+    win32metadata: { ProductName: 'meeting-AIsist', FileDescription: 'meeting-AIsist', CompanyName: 'meeting-AIsist' },
     ignore: [
       /^\/(dist|mac|win|test|transcripciones|website|node_modules)($|\/)/,
       /^\/\.(git|github)($|\/)/,
@@ -46,17 +46,17 @@ const pkg = require(path.join(ROOT, 'package.json'));
     targets: builder.Platform.WINDOWS.createTarget('nsis', builder.Arch.x64),
     prepackaged: appDir,
     config: {
-      appId: 'cl.maurocastro.parakeetai',
-      productName: 'ParakeetAI',
+      appId: 'cl.maurocastro.meetingaisist',
+      productName: 'meeting-AIsist',
       directories: { output: OUT },
-      artifactName: 'ParakeetAI-Setup.${ext}', // stable name: the website links to it
+      artifactName: 'meeting-AIsist-Setup.${ext}', // stable name: the website links to it
       nsis: {
         oneClick: false,
         perMachine: false,                 // installs in %LOCALAPPDATA%, no admin needed
         allowToChangeInstallationDirectory: true,
         createDesktopShortcut: true,
         createStartMenuShortcut: true,
-        shortcutName: 'ParakeetAI',
+        shortcutName: 'meeting-AIsist',
         deleteAppDataOnUninstall: false,
       },
     },

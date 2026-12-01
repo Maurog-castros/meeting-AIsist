@@ -34,9 +34,9 @@ test('isDue: once per 24 h', () => {
 
 test('pickAsset per platform', () => {
   const assets = [
-    { name: 'ParakeetAI-arm64.dmg', browser_download_url: 'a' },
-    { name: 'ParakeetAI-x64.dmg', browser_download_url: 'b' },
-    { name: 'ParakeetAI-win32-x64.zip', browser_download_url: 'c' },
+    { name: 'meeting-AIsist-arm64.dmg', browser_download_url: 'a' },
+    { name: 'meeting-AIsist-x64.dmg', browser_download_url: 'b' },
+    { name: 'meeting-AIsist-win32-x64.zip', browser_download_url: 'c' },
   ];
   assert.strictEqual(pickAsset(assets, 'darwin', 'x64').browser_download_url, 'b');
   assert.strictEqual(pickAsset(assets, 'darwin', 'arm64').browser_download_url, 'a');

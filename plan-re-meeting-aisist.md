@@ -1,12 +1,12 @@
-# Plan: ingeniería inversa de ParakeetAI (con/sin GhidraMCP)
+# Plan: ingeniería inversa de meeting-AIsist (con/sin GhidraMCP)
 
 > Ámbito legal: RE para interoperabilidad, investigación de seguridad y aprendizaje.
 > No eludir licencias/DRM ni robar credenciales/claves de API ajenas.
 
 ## Hecho clave
-ParakeetAI = **app Electron** (Win/macOS) + versión web. Electron = **JS empaquetado**, no binario nativo.
+meeting-AIsist = **app Electron** (Win/macOS) + versión web. Electron = **JS empaquetado**, no binario nativo.
 GhidraMCP = analiza **binarios nativos** con Ghidra vía MCP (decompila, renombra, lista métodos/imports/exports).
-=> El grueso de ParakeetAI NO es trabajo de Ghidra. Ghidra solo para las partes nativas.
+=> El grueso de meeting-AIsist NO es trabajo de Ghidra. Ghidra solo para las partes nativas.
 
 | Capa | Qué es | Herramienta |
 |------|--------|-------------|
@@ -50,6 +50,6 @@ GhidraMCP = analiza **binarios nativos** con Ghidra vía MCP (decompila, renombr
 ---
 
 ## Realidad sobre GhidraMCP aquí
-- Útil SOLO para addons nativos / DLLs propias. Si ParakeetAI no trae nativo propio, Ghidra casi no se usa.
+- Útil SOLO para addons nativos / DLLs propias. Si meeting-AIsist no trae nativo propio, Ghidra casi no se usa.
 - El 80% del valor sale de: **asar extract + deobfusc JS + MITM de red**. Empezar por ahí.
 - Confirmar Fase 0 antes de montar Ghidra; evita trabajo en vano.

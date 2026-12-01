@@ -4,7 +4,7 @@
 // repo has no releases yet, the highest v* tag. Nothing is downloaded or
 // installed here: main.js asks the user and opens the download page.
 
-const DEFAULT_REPO = 'Maurog-castros/parakeetAI';
+const DEFAULT_REPO = 'Maurog-castros/meeting-AIsist';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // "v0.2.0" / "0.2.0-beta.1" -> [0, 2, 0] (pre-release suffix ignored).
@@ -43,7 +43,7 @@ function pickAsset(assets, platform, arch) {
 
 async function getJson(fetchImpl, url) {
   const res = await fetchImpl(url, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ParakeetAI-update-check' },
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'meeting-AIsist-update-check' },
     signal: AbortSignal.timeout(15000),
   });
   if (res.status === 404) return null;

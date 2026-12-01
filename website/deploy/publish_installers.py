@@ -10,9 +10,9 @@ from uuid import uuid4
 
 
 INSTALLERS = (
-    "ParakeetAI-Setup.exe",
-    "ParakeetAI-arm64.dmg",
-    "ParakeetAI-x64.dmg",
+    "meeting-AIsist-Setup.exe",
+    "meeting-AIsist-arm64.dmg",
+    "meeting-AIsist-x64.dmg",
 )
 BASE_URL = "https://asistente.maurocastro.cl/descargas/"
 

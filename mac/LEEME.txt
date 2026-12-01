@@ -1,22 +1,22 @@
-ParakeetAI para Mac — cómo instalarlo
+meeting-AIsist para Mac — cómo instalarlo
 =====================================
 
 Necesitas: macOS 14.2 (Sonoma) o más nuevo, internet, unos 10 minutos.
 
-1) Descomprime el .zip (doble clic). Queda la carpeta "ParakeetAI-Mac".
+1) Descomprime el .zip (doble clic). Queda la carpeta "meeting-AIsist-Mac".
 
 2) Abre la app Terminal (Cmd+Espacio, escribe "Terminal", Enter).
 
 3) En Terminal escribe:  bash   (con un espacio al final, SIN pulsar Enter)
-   Luego arrastra el archivo "Instalar ParakeetAI.command" dentro de la
+   Luego arrastra el archivo "Instalar meeting-AIsist.command" dentro de la
    ventana de Terminal y pulsa Enter.
    (Usar Terminal evita el bloqueo de macOS a archivos descargados.)
 
    La primera vez descarga lo necesario, construye la app y la abre
-   (unos minutos). Queda en tu carpeta de usuario > Aplicaciones > ParakeetAI.
+   (unos minutos). Queda en tu carpeta de usuario > Aplicaciones > meeting-AIsist.
 
    Versiones nuevas: descomprime el zip nuevo y repite este paso 3.
-   Si ParakeetAI ya está instalado, solo actualiza el código (segundos)
+   Si meeting-AIsist ya está instalado, solo actualiza el código (segundos)
    y conserva tu configuración.
 
 4) Permisos (solo la primera vez):
@@ -25,8 +25,8 @@ Necesitas: macOS 14.2 (Sonoma) o más nuevo, internet, unos 10 minutos.
    - Pulsa el botón 🎙 (tu micrófono): acepta el permiso de micrófono.
    - Si no salió el aviso, o sale un error de audio bloqueado:
      Ajustes del Sistema > Privacidad y seguridad >
-     "Grabación de pantalla y audio del sistema" -> activa ParakeetAI.
-   - Después de dar permisos: cierra ParakeetAI (Cmd+Shift+Q) y ábrelo otra vez.
+     "Grabación de pantalla y audio del sistema" -> activa meeting-AIsist.
+   - Después de dar permisos: cierra meeting-AIsist (Cmd+Shift+Q) y ábrelo otra vez.
 
 Uso rápido
 - Cmd+Shift+Space: mostrar / ocultar el asistente.
@@ -46,5 +46,5 @@ el asistente a los demás. Pruébalo antes de una llamada real.
 No compartas esta carpeta: contiene claves de acceso privadas (archivo .env).
 
 Configuración por usuario: la app guarda todo lo del panel ⚙ en
-~/Documents/ParakeetAI/asistente.conf (texto plano, editable). Si pones un
+~/Documents/meeting-AIsist/asistente.conf (texto plano, editable). Si pones un
 asistente.conf junto al instalador, se copia ahí en la primera instalación.

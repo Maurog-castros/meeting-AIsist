@@ -1,7 +1,8 @@
 {
-  "name": "parakeet-mvp",
+  "name": "meeting-aisist",
+  "productName": "meeting-AIsist",
   "version": "0.1.2",
-  "description": "MVP interview-assistant overlay: system-audio capture -> STT -> LLM suggested answers",
+  "description": "Meeting assistant overlay: system-audio capture -> STT -> LLM suggested answers",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",

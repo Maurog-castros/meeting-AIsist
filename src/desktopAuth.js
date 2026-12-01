@@ -32,7 +32,7 @@ function loginUrl(site, port, pkce) {
 // claves.env text from the env map the site returns (safe keys/values only).
 function envFileText(env, account) {
   const lines = [
-    '# claves.env · ParakeetAI',
+    '# claves.env · meeting-AIsist',
     `# Asignadas al iniciar sesión${account ? ' como ' + String(account).replace(/[\r\n]/g, ' ') : ''}. No compartas este archivo.`,
   ];
   for (const [k, v] of Object.entries(env || {})) {
@@ -91,7 +91,7 @@ function startLogin(opts) {
     }
     exchange(site, code, pkce.verifier, o.fetch).then((data) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(PAGE('✓ App conectada', 'Ya puedes cerrar esta pestaña y volver a ParakeetAI.'));
+      res.end(PAGE('✓ App conectada', 'Ya puedes cerrar esta pestaña y volver a meeting-AIsist.'));
       finish(null, data);
     }, (err) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

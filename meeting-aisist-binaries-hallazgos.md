@@ -1,4 +1,4 @@
-# ParakeetAI — hallazgos de binarios (máquina local)
+# meeting-AIsist — hallazgos históricos del producto base (máquina local)
 
 Install: `C:\Users\Mauro-local\AppData\Local\Programs\parakeetai-desktop`
 Datos: `%APPDATA%\parakeetai-desktop` · Updater: `%LOCALAPPDATA%\parakeetai-desktop-updater`

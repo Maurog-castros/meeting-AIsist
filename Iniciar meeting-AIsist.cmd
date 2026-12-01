@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title ParakeetAI
+title meeting-AIsist
 cd /d "%~dp0"
 
 set "ELECTRON_RUN_AS_NODE="
@@ -20,7 +20,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Actualizando dependencias de ParakeetAI...
+echo Actualizando dependencias de meeting-AIsist...
 call npm.cmd install --no-audit --no-fund
 if errorlevel 1 (
   echo.
@@ -29,11 +29,11 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Iniciando ParakeetAI desde %CD%...
+echo Iniciando meeting-AIsist desde %CD%...
 call npm.cmd start
 if errorlevel 1 (
   echo.
-  echo ERROR: ParakeetAI termino con un error.
+  echo ERROR: meeting-AIsist termino con un error.
   pause
   exit /b 1
 )

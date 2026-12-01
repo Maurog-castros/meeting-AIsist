@@ -7,9 +7,9 @@ require dirname(__DIR__) . '/asistente-app/ui.php';
 
 $dir = __DIR__ . '/descargas';
 $builds = [
-    'win'       => ['file' => 'ParakeetAI-Setup.exe', 'label' => 'Windows 10/11 (64 bits)', 'btn' => 'Descargar para Windows'],
-    'mac-arm64' => ['file' => 'ParakeetAI-arm64.dmg', 'label' => 'Mac con chip Apple (M1, M2, M3, M4…)', 'btn' => 'Descargar para Mac (chip Apple)'],
-    'mac-x64'   => ['file' => 'ParakeetAI-x64.dmg', 'label' => 'Mac con procesador Intel', 'btn' => 'Descargar para Mac (Intel)'],
+    'win'       => ['file' => 'meeting-AIsist-Setup.exe', 'label' => 'Windows 10/11 (64 bits)', 'btn' => 'Descargar para Windows'],
+    'mac-arm64' => ['file' => 'meeting-AIsist-arm64.dmg', 'label' => 'Mac con chip Apple (M1, M2, M3, M4…)', 'btn' => 'Descargar para Mac (chip Apple)'],
+    'mac-x64'   => ['file' => 'meeting-AIsist-x64.dmg', 'label' => 'Mac con procesador Intel', 'btn' => 'Descargar para Mac (Intel)'],
 ];
 $avail = [];
 foreach ($builds as $k => $b) {
@@ -63,7 +63,7 @@ foreach ($builds as $k => $b) {
     </ul>
     <div class="dl-help" id="dl-help">
       <div data-os="win">Si Windows muestra «Windows protegió su PC», pulsa <b>Más información → Ejecutar de todas formas</b>.</div>
-      <div data-os="mac">Arrastra ParakeetAI a Aplicaciones. La primera vez: Ajustes del Sistema → Privacidad y seguridad → <b>Abrir igualmente</b>.
+      <div data-os="mac">Arrastra meeting-AIsist a Aplicaciones. La primera vez: Ajustes del Sistema → Privacidad y seguridad → <b>Abrir igualmente</b>.
         ¿No sabes tu chip? Menú  → Acerca de este Mac.</div>
       <p style="margin:8px 0 0">Después abre ⚙ Configuración en la app y carga tu archivo de claves.</p>
     </div>

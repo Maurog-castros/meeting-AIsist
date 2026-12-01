@@ -1,17 +1,18 @@
-# ParakeetAI
+# meeting-AIsist
 
 Asistente de conversaciones en tiempo real (overlay de escritorio, Electron). Código propio, inspirado en el género.
 
-Tiene dos modos:
+La app tiene tres modos:
 
 - **💼 Entrevista**: copiloto de entrevistas laborales. Escucha al entrevistador y sugiere respuestas alineadas a tu CV y al cargo. Incluye una práctica con entrevistador IA.
 - **👥 Reunión**: para cualquier conversación (reuniones de trabajo, llamadas, charlas entre amigos). Toma notas en vivo, resume, detecta ideas y pendientes, recuerda lo pendiente de conversaciones anteriores y propone próximos pasos e iniciativas.
+- **🎓 Clase online**: toma apuntes, resume ideas y ejemplos, identifica tareas y propone temas de repaso. Su memoria de tareas se mantiene separada de la de reuniones.
 
 **Flujo:** audio del sistema (loopback) y/o micrófono → STT en streaming por WebSocket (puerta de voz `stt.iamiko.cl`) → sugerencias o notas generadas por la misma conexión → overlay. Los resúmenes, traducciones y la práctica usan el gateway de chat (`ia.iamiko.cl`, compatible con OpenAI).
 
 ## Características
 - Overlay sin marco, siempre visible y transparente. Barra compacta que se expande a transcripción + panel de respuestas o notas.
-- **Oculto en capturas y al compartir pantalla** por defecto (botón 📷 o ⚙ Configuración para hacerlo visible).
+- Activa por defecto la protección de captura del sistema operativo. La visibilidad al compartir pantalla se puede cambiar desde la barra o en ⚙ Configuración y depende de la herramienta de captura.
 - Dos fuentes: 🖥 **audio del sistema** (lo que suena por los altavoces: Teams, Meet, Zoom…) y 🎙 **micrófono**, cada una con su propia conexión de STT.
 - Sin integración con la app de videollamada: basta con que el audio salga por los altavoces o auriculares del sistema.
 - Ícono en la bandeja (gris = en pausa, verde = escuchando) con menú para mostrar, activar el paso del ratón o salir.
@@ -19,14 +20,29 @@ Tiene dos modos:
 - Windows y macOS 14.2+.
 
 ## Requisitos
-- Node 18+ (para desarrollo).
+- Node.js 22.12+ para desarrollo y empaquetado. El instalador de escritorio ya incluye Electron.
 - Windows 10/11, o macOS 14.2 (Sonoma) o más nuevo para capturar el audio del sistema.
 - Tokens del gateway de chat (`IAMIKO_TOKEN`) y de la puerta de voz (`STT_TOKEN`).
 
-## Setup
+## Desarrollo local
+
+Windows (PowerShell):
+
+```powershell
+npm install
+Copy-Item .env.example .env
+```
+
+macOS:
+
 ```bash
 npm install
-copy .env.example .env   # rellenar IAMIKO_TOKEN y STT_TOKEN (macOS: cp)
+cp .env.example .env
+```
+
+Completa `IAMIKO_TOKEN` y `STT_TOKEN` en `.env`, y ejecuta:
+
+```bash
 npm start
 ```
 Al arrancar, la consola imprime los modelos disponibles del gateway (`[iamiko] models: ...`). Usa esos nombres en `CHAT_MODEL`.
@@ -46,6 +62,11 @@ Tests: `npm test` (node:test, sin dependencias extra).
 | `STT_MODEL` | modelo de STT (def. `nova-2`) |
 | `DEEPGRAM_API_KEY` | opcional: voz del entrevistador (TTS) en la práctica y STT en modo chino |
 | `DEEPGRAM_TTS_MODEL` | voz del entrevistador en la práctica (def. `aura-2-olivia-es`) |
+| `VISION_TIMEOUT_MS` | tiempo máximo de una consulta con captura (def. 90000 ms) |
+| `UPDATE_REPO` | repositorio de releases del updater (def. `Maurog-castros/meeting-AIsist`) |
+| `ASISTENTE_LICENCIA` | licencia alternativa para la subida de sesiones si no está configurada en la app |
+
+En la app instalada, usa **Iniciar sesión** o **Cargar archivo de claves** desde ⚙ Configuración. El archivo `claves.env` se guarda en `Documentos/meeting-AIsist/`.
 
 ## Atajos
 | atajo | acción |
@@ -67,7 +88,7 @@ En macOS se usa `Cmd` en lugar de `Ctrl` (salvo `Ctrl+←/→`).
 - Requiere un modelo con visión en el gateway (`VISION_MODEL`). En macOS pide el permiso de *Grabación de pantalla*.
 
 ## 💼 Modo entrevista
-- Pulsa **⚙ Configuración** y pega la **descripción del cargo** y tu **CV** (o cárgalo desde .txt, .md o .pdf). Ahí también defines el largo máximo de la respuesta (120–1500 caracteres), el formato (guion completo, guion + viñetas o viñetas), el método STAR, muletillas (con guion completo), el tono (simple, formal, técnico o cercano) e instrucciones personales — las mismas opciones que la versión web. Se guarda en `userData/parakeet-context.json`.
+- Pulsa **⚙ Configuración** y pega la **descripción del cargo** y tu **CV** (o cárgalo desde .txt, .md o .pdf). Ahí también defines el largo máximo de la respuesta (120–1500 caracteres), el formato (guion completo, guion + viñetas o viñetas), el método STAR, muletillas (con guion completo), el tono (simple, formal, técnico o cercano) e instrucciones personales. Los ajustes se guardan en `asistente.conf` en la raíz durante el desarrollo y en `Documentos/meeting-AIsist/` en la app instalada.
 - 🖥 escucha al entrevistador. Al terminar cada frase, la puerta de voz detecta si es una pregunta y propone una respuesta oral, natural y en primera persona, alineada al cargo y respaldada por el CV, sin inventar experiencia. Si no es pregunta, no responde.
 - **Auto respuesta** responde cada pregunta sola; si la desactivas, pide la respuesta con **Responder** (`Ctrl+Shift+Enter`).
 - **Mis preguntas**: si 🎙 está activo, también explica brevemente lo que preguntas tú.
@@ -87,14 +108,14 @@ Elige **👥 Reunión** en el selector de la barra (queda guardado). 🖥 escuch
 - **📝 Resumir**: genera título, resumen, temas, ideas, decisiones, pendientes nuevos (con responsable), pendientes anteriores que se dieron por cerrados, próximos pasos y próximas iniciativas. Se escribe en la carpeta de la conversación y se guarda en la memoria. Resumir otra vez la misma sesión reemplaza el resumen anterior.
 - **⏹ Terminar**: cierra la reunión sin perder lo último que se dijo. Fuerza el cierre de la frase en curso, deja de escuchar, resume, guarda transcripción y memoria y deja la pantalla lista para la siguiente conversación. Si el resumen falla, la transcripción queda en pantalla para reintentar con 📝 Resumir.
 - **🧠 Memoria** (`userData/parakeet-memory.json`): pendientes abiertos (marcar como hecho o eliminar), completados y conversaciones anteriores. Los pendientes abiertos y los últimos resúmenes se envían como contexto a las notas en vivo y al resumen siguiente, así el asistente sabe qué quedó pendiente. **💡 Proponer próximos pasos** sugiere prioridades, acciones, iniciativas y temas para retomar a partir de la memoria.
-- En ⚙ Configuración, *Contexto de las conversaciones* (opcional) describe quién participa y de qué se trata.
+- En ⚙ Configuración puedes agregar contexto, tu nombre y documentos de referencia en PDF, TXT o Markdown. El nombre ayuda a distinguir las preguntas dirigidas a ti.
 
 > Cada conexión de voz solo oye su propia fuente: las notas de 🖥 ven lo que dicen los demás y las de 🎙 lo que dices tú. El resumen sí usa la conversación completa.
 
 ## Sesiones guardadas
 
 ### Una carpeta por conversación
-Cada sesión (reunión o entrevista) se guarda en su propia carpeta dentro de `transcripciones/`. La carpeta se crea con la fecha y hora de inicio y, al resumir, se renombra agregando el título:
+Cada sesión (entrevista, reunión o clase) se guarda en su propia carpeta dentro de `transcripciones/` por defecto. La carpeta se crea con la fecha y hora de inicio y, al resumir, se renombra agregando el título. Ejemplo de reunión:
 
 ```
 transcripciones/2026-11-19_20-00-00_viaje-a-pucon/
@@ -106,23 +127,32 @@ transcripciones/2026-11-19_20-00-00_viaje-a-pucon/
   reunion.json        todo lo anterior en formato estructurado
 ```
 
-- En desarrollo: `<repo>/transcripciones/` (ignorada por git). En la app empaquetada: `Documentos\ParakeetAI\transcripciones`, fuera de la carpeta de la app, para que reinstalar no la borre.
+- En desarrollo: `<repo>/transcripciones/` (ignorada por git). En la app empaquetada: `Documentos\meeting-AIsist\transcripciones`, fuera de la carpeta de la app, para que reinstalar no la borre.
 - La transcripción se guarda sola cada 20 s, al pulsar **Limpiar** (que además empieza una sesión nueva) y al salir.
 - En las entrevistas solo se crea `transcripcion.md`.
+- En clase se guardan `tareas.md` y `ejemplos.md` además del resumen, ideas, próximos pasos y transcripción.
+- Puedes cambiar la carpeta de transcripciones desde ⚙ Configuración. Si la app tiene licencia, puede subir la sesión al sitio al terminar.
 - Las sesiones antiguas guardadas como un único `.md` siguen funcionando.
 
 ### 📚 Historial
-Botón 📚 en la barra (en ambos modos) o *Ver historial completo* en 🧠 Memoria.
+Abre 📚 desde la barra o *Ver historial completo* desde 🧠 Memoria.
 
-- Lista todas las sesiones guardadas, de la más reciente a la más antigua, con etiquetas *Reunión* / *Entrevista*, *sin resumen* y *en curso*.
+- Lista las sesiones guardadas de la más reciente a la más antigua, con el modo y el estado de cada una.
 - Buscador por título, resumen y transcripción completa (sin distinguir mayúsculas ni tildes).
-- Visor con pestañas: Resumen, Pendientes, Ideas, Próximos pasos y Transcripción.
+- El visor muestra las pestañas según el modo y permite exportar a Word o PDF.
 - **📝 Resumir** las reuniones que quedaron sin resumen (por ejemplo, una que se cerró sin pulsar Resumir); el resultado queda en su carpeta y en la memoria como si se hubiera resumido en vivo. Un log antiguo de un solo `.md` se mueve primero a su propia carpeta.
 - **📂 Abrir carpeta** abre la carpeta de la conversación; **📂 Carpetas** abre `transcripciones/`.
 
 ## Empaquetado
-- **Windows**: `npm run dist:win` genera `dist/ParakeetAI-win32-x64/ParakeetAI.exe` y un `.zip`. El `.env` de la raíz va incluido, así que el zip lleva tus claves: compártelo solo en privado. `Iniciar ParakeetAI.cmd` arranca la versión de desarrollo.
-- **macOS**: carpeta `mac/` con instalador (`Instalar ParakeetAI.command`) e instrucciones en `mac/LEEME.txt`. La primera vez hay que conceder *Grabación de pantalla y audio del sistema* y el micrófono, y reabrir la app.
+
+- **Windows (público)**: `npm run setup:win` genera `dist/meeting-AIsist-Setup.exe` sin `.env`.
+- **Windows**: `npm run dist:win` genera `dist/meeting-AIsist-win32-x64/meeting-AIsist.exe` y un `.zip`. El `.env` de la raíz va incluido, así que el zip lleva tus claves: compártelo solo en privado. `Iniciar meeting-AIsist.cmd` arranca la versión de desarrollo.
+- **macOS (público)**: el workflow [Instalador Mac (.dmg)](.github/workflows/mac-dmg.yml) genera `meeting-AIsist-arm64.dmg` (Apple Silicon) y `meeting-AIsist-x64.dmg` (Intel), sin claves. Consulta [la guía del DMG](mac/LEEME-dmg.txt) para instalar y conceder permisos.
+- **macOS (privado)**: `python mac/make-bundle.py` crea `dist/meeting-AIsist-Mac.zip` con el `.env` local y el script `Instalar meeting-AIsist.command`. Consulta [la guía del ZIP](mac/LEEME.txt) y distribúyelo solo en privado.
+
+La app consulta los releases al iniciar, como máximo una vez al día en las comprobaciones automáticas, y ofrece abrir la descarga si encuentra una versión nueva. Para publicar en el hosting, adjunta el EXE y los dos DMG al mismo release. El workflow de publicación descarga los tres instaladores y verifica la subida por FTPS. Consulta [la guía del sitio](website/README.md).
+
+El procedimiento completo de cambio de identidad y migración está en [`RENOMBRE.md`](RENOMBRE.md).
 
 ## Estructura
 | archivo | qué |
@@ -142,8 +172,3 @@ Botón 📚 en la barra (en ambos modos) o *Ver historial completo* en 🧠 Memo
 - No identifica a cada participante: la transcripción distingue solo *Yo* (micrófono) y *Otros* / *Entrevistador* (audio del sistema).
 - Las notas en vivo de cada fuente no ven la otra (ver arriba).
 - Si el sistema reproduce el audio en modo exclusivo, el loopback puede no captarlo.
-
-## Siguientes pasos
-- Separar participantes (diarización) en el audio del sistema.
-- Exportar resúmenes y pendientes (correo, calendario, gestores de tareas).
-- Fallback de STT local (whisper.cpp) si la puerta de voz no está disponible.

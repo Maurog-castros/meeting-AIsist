@@ -1,4 +1,4 @@
-# Builds ParakeetAI-arm64.dmg (Apple Silicon) and ParakeetAI-x64.dmg (Intel).
+# Builds meeting-AIsist-arm64.dmg (Apple Silicon) and meeting-AIsist-x64.dmg (Intel).
 # Run it from GitHub > Actions > "Instalador Mac (.dmg)" > Run workflow, or by
 # pushing a tag like v0.2.0. The .dmg files appear as artifacts of the run.
 # On a tag push (or a manual run with "tag" filled in) the .dmg files are also
@@ -53,13 +53,13 @@ jobs:
         working-directory: stage
         run: npm install --no-audit --no-fund
 
-      - name: Construir y firmar ParakeetAI.app
+      - name: Construir y firmar meeting-AIsist.app
         working-directory: stage
         env:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           OUT="$(node build.js | tail -n 1)"
-          APP="$OUT/ParakeetAI.app"
+          APP="$OUT/meeting-AIsist.app"
           test -d "$APP"
           if [ -e "$APP/Contents/Resources/app/.env" ]; then echo "ERROR: .env dentro de la app"; exit 1; fi
           # Ad-hoc signature: required on Apple Silicon after Info.plist changes.
@@ -70,16 +70,16 @@ jobs:
       - name: Crear .dmg
         run: |
           mkdir dmg
-          ditto "$APP" dmg/ParakeetAI.app
+          ditto "$APP" dmg/meeting-AIsist.app
           ln -s /Applications dmg/Aplicaciones
           cp mac/LEEME-dmg.txt "dmg/Léeme.txt"
-          hdiutil create -volname "ParakeetAI" -srcfolder dmg -ov -format UDZO "ParakeetAI-${{ matrix.arch }}.dmg"
-          ls -lh ParakeetAI-*.dmg
+          hdiutil create -volname "meeting-AIsist" -srcfolder dmg -ov -format UDZO "meeting-AIsist-${{ matrix.arch }}.dmg"
+          ls -lh meeting-AIsist-*.dmg
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ParakeetAI-mac-${{ matrix.arch }}
-          path: ParakeetAI-${{ matrix.arch }}.dmg
+          name: meeting-AIsist-mac-${{ matrix.arch }}
+          path: meeting-AIsist-${{ matrix.arch }}.dmg
           retention-days: 30
           if-no-files-found: error
 
@@ -97,18 +97,18 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: ParakeetAI-mac-*
+          pattern: meeting-AIsist-mac-*
           merge-multiple: true
 
       - name: Subir .dmg al release
         run: |
-          ls -lh ParakeetAI-*.dmg
+          ls -lh meeting-AIsist-*.dmg
           # The Windows installer is usually published first with
           # `gh release create`; if not, create the release here.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "ParakeetAI $TAG" --generate-notes
+            gh release create "$TAG" --verify-tag --title "meeting-AIsist $TAG" --generate-notes
           fi
-          gh release upload "$TAG" ParakeetAI-*.dmg --clobber
+          gh release upload "$TAG" meeting-AIsist-*.dmg --clobber
 
   publish:
     needs: release
