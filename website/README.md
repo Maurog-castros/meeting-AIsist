@@ -50,9 +50,9 @@ sube los mismos archivos que el zip con `website/deploy/deploy_site.py` por FTPS
 temporal y se renombra, primero `asistente-app/` y después el docroot. Nunca toca `config.php`, `uploads/`,
 `descargas/` ni `transcripciones-desktop/`, y no borra archivos que ya no existan en el repo.
 
-- Secretos: `FTPS_HOST` y `SITE_FTPS_USER` / `SITE_FTPS_PASSWORD`, una cuenta FTP con raíz en `/home/maurocastro`
-  (sin ellos usa `FTPS_USER` / `FTPS_PASSWORD`). Variable opcional `SITE_FTPS_ROOT` si ambas carpetas cuelgan de
-  una subcarpeta del login.
+- Secretos: `FTPS_HOST`, `FTPS_USER` y `FTPS_PASSWORD` (la misma cuenta de los instaladores). Su carpeta raíz debe
+  ser `/home/maurocastro`; los instaladores funcionan con esa raíz o con la del docroot. Variable opcional
+  `SITE_FTPS_ROOT` si ambas carpetas cuelgan de una subcarpeta del login.
 - Si la cuenta no ve `asistente-app/` y `asistente.maurocastro.cl/`, o falta `asistente-app/config.php`, se detiene
   sin subir nada.
 - `python website/deploy/deploy_site.py --dry-run` lista lo que subiría.

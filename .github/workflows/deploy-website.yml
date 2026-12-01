@@ -3,12 +3,11 @@
 # or manually from Actions > "Publicar sitio web" > Run workflow.
 # Never uploads config.php, uploads/, descargas/ or transcripciones-desktop/.
 #
-# Secrets: FTPS_HOST, and SITE_FTPS_USER / SITE_FTPS_PASSWORD for an FTP
-# account whose root is /home/maurocastro (it must see asistente-app/ and
-# asistente.maurocastro.cl/). Without them the FTPS_USER / FTPS_PASSWORD
-# account is tried; the script stops before uploading if it can't see both.
-# Optional repository variable SITE_FTPS_ROOT: folder under the FTP login
-# directory that holds both (empty = the login directory).
+# Secrets: FTPS_HOST, FTPS_USER, FTPS_PASSWORD (same account as the
+# installers). Its FTP root must be /home/maurocastro so it sees both
+# asistente-app/ and asistente.maurocastro.cl/; otherwise the script stops
+# before uploading anything. Optional repository variable SITE_FTPS_ROOT:
+# folder under the FTP login directory that holds both (empty = login dir).
 name: Publicar sitio web
 
 on:
@@ -47,7 +46,7 @@ jobs:
       - name: Publicar por FTPS
         env:
           FTPS_HOST: ${{ secrets.FTPS_HOST }}
-          FTPS_USER: ${{ secrets.SITE_FTPS_USER || secrets.FTPS_USER }}
-          FTPS_PASSWORD: ${{ secrets.SITE_FTPS_PASSWORD || secrets.FTPS_PASSWORD }}
+          FTPS_USER: ${{ secrets.FTPS_USER }}
+          FTPS_PASSWORD: ${{ secrets.FTPS_PASSWORD }}
           FTPS_ROOT: ${{ vars.SITE_FTPS_ROOT }}
         run: python3 website/deploy/deploy_site.py

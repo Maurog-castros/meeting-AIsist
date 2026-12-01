@@ -3,7 +3,7 @@
 import os
 import ssl
 import sys
-from ftplib import FTP_TLS
+from ftplib import FTP_TLS, error_perm
 from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -27,7 +27,11 @@ def publish(directory):
         ftp.connect(os.environ["FTPS_HOST"], 21)
         ftp.login(os.environ["FTPS_USER"], os.environ["FTPS_PASSWORD"])
         ftp.prot_p()
-        ftp.cwd("descargas")
+        # FTP root = docroot (descargas/) or = /home/maurocastro (the site deploy needs that).
+        try:
+            ftp.cwd("asistente.maurocastro.cl/descargas")
+        except error_perm:
+            ftp.cwd("descargas")
         ftp.voidcmd("TYPE I")
         pending = {}
         try:
