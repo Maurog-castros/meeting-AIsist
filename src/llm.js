@@ -139,6 +139,15 @@ function limitResponse(text, maxChars) {
   return shortened + '…';
 }
 
+// STT language is always explicit: multilingual / auto-detect values ('multi',
+// 'auto', empty, malformed) fall back to Spanish. Auto-detection made the
+// gateway switch to English/Portuguese mid-sentence on Spanish speech.
+function normalizeSttLang(value) {
+  const v = String(value || '').trim();
+  if (!/^[a-z]{2}(-[A-Z]{2})?$/.test(v)) return 'es';
+  return v;
+}
+
 function cfg() {
   const baseUrl = (process.env.IAMIKO_BASE_URL || 'https://ia.iamiko.cl/vscode/v1').replace(/\/+$/, '');
   const token = process.env.IAMIKO_TOKEN || '';
@@ -147,7 +156,7 @@ function cfg() {
     token,
     hasKey: !!token,
     chatModel: process.env.CHAT_MODEL || 'auto-vscode',
-    sttLang: process.env.STT_LANG || 'es',
+    sttLang: normalizeSttLang(process.env.STT_LANG),
     // Realtime STT: Deepgram-compatible WebSocket on the iamiko voice gateway.
     sttUrl: (process.env.STT_URL || 'wss://stt.iamiko.cl/v1/listen').replace(/\/+$/, ''),
     sttKey: process.env.STT_TOKEN || '',
@@ -373,6 +382,9 @@ function gatewayConfigure(context, resetHistory, role) {
     instructions: buildInstructions(context, role),
     context: buildContextBlock(context),
     max_tokens: suggestMaxTokensFor(context),
+    // Pin the transcription language (no multilingual auto-detection).
+    language: cfg().sttLang,
+    detect_language: false,
   };
   if (resetHistory) msg.reset_history = true;
   return msg;
@@ -810,6 +822,7 @@ async function suggestFromScreenshot(imageDataUrl, opts, context, onDelta, signa
 }
 
 module.exports = {
+  normalizeSttLang,
   INSTRUCTION_KEYS,
   instructionsKey,
   instructionsFor,

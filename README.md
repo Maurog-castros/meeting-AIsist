@@ -58,7 +58,7 @@ Tests: `npm test` (node:test, sin dependencias extra).
 | `VISION_MODEL` | opcional: modelo con visión para 📸 Captura (def. `CHAT_MODEL`) |
 | `STT_URL` | STT en vivo, WebSocket compatible con Deepgram (def. `wss://stt.iamiko.cl/v1/listen`) |
 | `STT_TOKEN` | clave de la puerta de voz (**obligatorio**) |
-| `STT_LANG` | idioma del STT (def. `es`) |
+| `STT_LANG` | idioma fijo del STT (def. `es`; `multi`/`auto` o valores inválidos se fuerzan a `es`) |
 | `STT_MODEL` | modelo de STT (def. `nova-2`) |
 | `DEEPGRAM_API_KEY` | opcional: voz del entrevistador (TTS) en la práctica y STT en modo chino |
 | `DEEPGRAM_TTS_MODEL` | voz del entrevistador en la práctica (def. `aura-2-olivia-es`) |
@@ -98,7 +98,7 @@ En macOS se usa `Cmd` en lugar de `Ctrl` (salvo `Ctrl+←/→`).
 Simulación de 2 a 10 preguntas generadas según tu CV y el cargo. Para cada pregunta: voz del entrevistador opcional (🔊, requiere `DEEPGRAM_API_KEY`), una respuesta óptima de referencia y tu respuesta por micrófono. Al final (o antes, con *Terminar y evaluar*) entrega puntaje, fortalezas, aspectos a mejorar, una respuesta rehecha y un plan de práctica.
 
 ### Idiomas del entrevistador
-- Selector en el panel de transcripción. **Auto**: la puerta de voz (parakeet-tdt-0.6b-v3) detecta español, inglés y otros idiomas europeos, también mezclados. **No reconoce chino.**
+- Selector en el panel de transcripción. **Español** (por defecto): la puerta de voz se abre con `language=es` y `detect_language=false`; la detección multilenguaje queda desactivada para evitar que frases en español se transcriban como inglés u otro idioma. **No reconoce chino.**
 - **中文 Chino → Español**: el audio del sistema va directo a Deepgram (`nova-2`, `zh-CN`; usa `DEEPGRAM_API_KEY` y consume su saldo). Cada frase se traduce al español en una segunda columna y las sugerencias se generan a partir de la traducción. El micrófono sigue por la puerta de voz. El log guarda original y traducción.
 
 ## 👥 Modo reunión

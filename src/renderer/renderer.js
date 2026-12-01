@@ -20,14 +20,14 @@ if (IS_MAC) {
 
 let clickThrough = false;
 let sttLang = 'es', sttUrl = '', sttKey = '', sttModel = 'nova-2';
-// Interviewer language. 'auto': voice gateway (parakeet-tdt: es/en/European
-// languages, auto-detected, mixing allowed). 'zh': Deepgram nova-2 zh-CN
+// Interviewer language. 'es': voice gateway pinned to Spanish (language=es,
+// multilingual auto-detection disabled). 'zh': Deepgram nova-2 zh-CN
 // (the gateway has no Chinese), each phrase translated to Spanish in a second
 // column and answers generated locally from the translation.
 const DG_LISTEN_URL = 'wss://api.deepgram.com/v1/listen';
 let dgKey = '';
-let themLang = 'auto';
-try { themLang = localStorage.getItem('themLang') === 'zh' ? 'zh' : 'auto'; } catch (_) {}
+let themLang = 'es';
+try { themLang = localStorage.getItem('themLang') === 'zh' ? 'zh' : 'es'; } catch (_) {}
 const isZh = () => themLang === 'zh';
 let responseChars = 500; // answer length limit (from settings)
 // 'interview': job-interview copilot. 'meeting': any conversation (work,
@@ -826,10 +826,10 @@ function applyLangUi() {
   el('panes').classList.toggle('bilingual', isZh());
 }
 el('themLang').onchange = async () => {
-  themLang = el('themLang').value === 'zh' ? 'zh' : 'auto';
+  themLang = el('themLang').value === 'zh' ? 'zh' : 'es';
   try { localStorage.setItem('themLang', themLang); } catch (_) {}
   applyLangUi();
-  if (!sources.them) { setStatus(isZh() ? 'Entrevistador en chino: transcripción + traducción al español' : 'Entrevistador: idioma automático'); return; }
+  if (!sources.them) { setStatus(isZh() ? 'Entrevistador en chino: transcripción + traducción al español' : 'Entrevistador: español'); return; }
   if (isZh() && !dgKey) { setStatus('Modo chino: falta DEEPGRAM_API_KEY en el archivo .env', true); return; }
   dropInterim('them');
   openBubble.them = null;

@@ -21,9 +21,13 @@ window.createSTT = function createSTT(tag) {
     open(url, key, model, lang, suggest) {
       this.close();
       this._config = null;
+      // Language is always pinned: 'multi'/'auto' (multilingual auto-detection)
+      // become Spanish, and detect_language=false tells the server not to guess.
+      const fixedLang = (!lang || lang === 'multi' || lang === 'auto') ? 'es' : lang;
       const p = new URLSearchParams({
         model: model || 'nova-2',
-        language: lang || 'es',
+        language: fixedLang,
+        detect_language: 'false',
         encoding: 'linear16',
         sample_rate: '16000',
         channels: '1',
