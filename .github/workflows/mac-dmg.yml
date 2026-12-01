@@ -1,6 +1,9 @@
 # Builds ParakeetAI-arm64.dmg (Apple Silicon) and ParakeetAI-x64.dmg (Intel).
 # Run it from GitHub > Actions > "Instalador Mac (.dmg)" > Run workflow, or by
 # pushing a tag like v0.2.0. The .dmg files appear as artifacts of the run.
+# On a tag push (or a manual run with "tag" filled in) the .dmg files are also
+# attached to that GitHub Release, which the desktop update check reads; the
+# release is created if it does not exist yet.
 #
 # The repository is public, so the .dmg carries NO access keys: each user
 # loads their claves.env from ⚙ Configuración > Cargar archivo de claves.
@@ -10,6 +13,11 @@ name: Instalador Mac (.dmg)
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag (ej. v0.1.2) para adjuntar los .dmg a su release. Vacío = solo artifacts.'
+        required: false
+        default: ''
   push:
     tags: ['v*']
 
@@ -26,6 +34,8 @@ jobs:
         arch: [arm64, x64]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -72,3 +82,30 @@ jobs:
           path: ParakeetAI-${{ matrix.arch }}.dmg
           retention-days: 30
           if-no-files-found: error
+
+  release:
+    name: adjuntar .dmg al release
+    needs: dmg
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ParakeetAI-mac-*
+          merge-multiple: true
+
+      - name: Subir .dmg al release
+        run: |
+          ls -lh ParakeetAI-*.dmg
+          # The Windows installer is usually published first with
+          # `gh release create`; if not, create the release here.
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "ParakeetAI $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" ParakeetAI-*.dmg --clobber
