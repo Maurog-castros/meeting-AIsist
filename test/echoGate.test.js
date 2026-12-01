@@ -1,7 +1,11 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { EchoGate } = require('../src/renderer/recorder-worklet');
+// Desktop worklet and the website's copy must behave the same.
+const IMPLS = {
+  desktop: require('../src/renderer/recorder-worklet').EchoGate,
+  web: require('../website/public/assets/pcm-worklet').EchoGate,
+};
 
 const N = 128;
 // Deterministic "speech-like" noise.
@@ -34,36 +38,38 @@ function run(gate, { blocks, refAmp, coupling, voiceAmp = 0, delay = 10, seed = 
   return out;
 }
 
-test('mutes the interviewer leaking into the mic through the speakers', () => {
-  const g = new EchoGate();
-  const leaked = run(g, { blocks: 400, refAmp: 0.2, coupling: 0.25 });
-  assert.ok(leaked < 0.002, `echo should be muted, got ${leaked}`);
-});
+for (const [name, EchoGate] of Object.entries(IMPLS)) {
+  test(name + ': mutes the interviewer leaking into the mic through the speakers', () => {
+    const g = new EchoGate();
+    const leaked = run(g, { blocks: 400, refAmp: 0.2, coupling: 0.25 });
+    assert.ok(leaked < 0.002, `echo should be muted, got ${leaked}`);
+  });
 
-test('lets your voice through when the interviewer is silent', () => {
-  const g = new EchoGate();
-  const v = run(g, { blocks: 200, refAmp: 0, coupling: 0.25, voiceAmp: 0.1 });
-  assert.ok(v > 0.05, `voice should pass, got ${v}`);
-});
+  test(name + ': lets your voice through when the interviewer is silent', () => {
+    const g = new EchoGate();
+    const v = run(g, { blocks: 200, refAmp: 0, coupling: 0.25, voiceAmp: 0.1 });
+    assert.ok(v > 0.05, `voice should pass, got ${v}`);
+  });
 
-test('lets your voice through when you talk over the interviewer', () => {
-  const g = new EchoGate();
-  run(g, { blocks: 400, refAmp: 0.2, coupling: 0.1 }); // learn the echo level first
-  const v = run(g, { blocks: 200, refAmp: 0.2, coupling: 0.1, voiceAmp: 0.15, seed: 3 });
-  assert.ok(v > 0.08, `voice over echo should pass, got ${v}`);
-});
+  test(name + ': lets your voice through when you talk over the interviewer', () => {
+    const g = new EchoGate();
+    run(g, { blocks: 400, refAmp: 0.2, coupling: 0.1 }); // learn the echo level first
+    const v = run(g, { blocks: 200, refAmp: 0.2, coupling: 0.1, voiceAmp: 0.15, seed: 3 });
+    assert.ok(v > 0.08, `voice over echo should pass, got ${v}`);
+  });
 
-test('with headphones (no echo) your voice is not muted', () => {
-  const g = new EchoGate();
-  run(g, { blocks: 300, refAmp: 0.2, coupling: 0 });
-  const v = run(g, { blocks: 200, refAmp: 0.2, coupling: 0, voiceAmp: 0.03, seed: 5 });
-  assert.ok(v > 0.015, `quiet voice should pass, got ${v}`);
-});
+  test(name + ': with headphones (no echo) your voice is not muted', () => {
+    const g = new EchoGate();
+    run(g, { blocks: 300, refAmp: 0.2, coupling: 0 });
+    const v = run(g, { blocks: 200, refAmp: 0.2, coupling: 0, voiceAmp: 0.03, seed: 5 });
+    assert.ok(v > 0.015, `quiet voice should pass, got ${v}`);
+  });
 
-test('without a reference the mic is untouched', () => {
-  const g = new EchoGate();
-  const mic = noise(9, 0.1);
-  const before = level(mic);
-  for (let b = 0; b < 50; b++) g.process(mic, []);
-  assert.ok(Math.abs(level(mic) - before) < 1e-6);
-});
+  test(name + ': without a reference the mic is untouched', () => {
+    const g = new EchoGate();
+    const mic = noise(9, 0.1);
+    const before = level(mic);
+    for (let b = 0; b < 50; b++) g.process(mic, []);
+    assert.ok(Math.abs(level(mic) - before) < 1e-6);
+  });
+}

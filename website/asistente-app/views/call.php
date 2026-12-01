@@ -418,6 +418,6 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>window.BOOT = <?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script src="<?= h(asset('/assets/notes.js')) ?>" defer></script>
-<script src="<?= h(asset('/assets/call.js')) ?>" defer></script>
+<script src="<?= h(asset('/assets/call.js')) ?>" data-worklet="<?= h(asset('/assets/pcm-worklet.js')) ?>" defer></script>
 </body>
 </html>

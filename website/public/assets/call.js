@@ -324,25 +324,11 @@
   }
 
   // ---------------------------------------------------------------- audio + STT
-  const WORKLET = `
-  class Pcm16 extends AudioWorkletProcessor {
-    constructor() { super(); this.buf = new Int16Array(1600); this.n = 0; this.sum = 0; }
-    process(inputs) {
-      const ch = inputs[0] && inputs[0][0];
-      if (!ch) return true;
-      for (let i = 0; i < ch.length; i++) {
-        const s = Math.max(-1, Math.min(1, ch[i]));
-        this.sum += s * s;
-        this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
-        if (this.n === this.buf.length) {
-          this.port.postMessage({ pcm: this.buf.buffer, rms: Math.sqrt(this.sum / this.n) }, [this.buf.buffer]);
-          this.buf = new Int16Array(1600); this.n = 0; this.sum = 0;
-        }
-      }
-      return true;
-    }
-  }
-  registerProcessor('pcm16', Pcm16);`;
+  // AudioWorklet (PCM16 + echo filter on the mic): assets/pcm-worklet.js,
+  // cache-busted URL from the data-worklet attribute of this script tag.
+  const WORKLET_URL = (document.currentScript && document.currentScript.dataset.worklet) || '/assets/pcm-worklet.js';
+
+  const echoGateOn = () => { try { return localStorage.getItem('echoGate') !== 'off'; } catch (_) { return true; } };
 
   let sttCfg = null;
   async function startStt() {
@@ -350,20 +336,25 @@
     if (!sttCfg) sttCfg = await api('stt_config');
     if (!S.audio) {
       S.audio = new AudioContext({ sampleRate: 16000 });
-      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
-      await S.audio.audioWorklet.addModule(url);
+      await S.audio.audioWorklet.addModule(WORKLET_URL);
     }
     if (S.audio.state === 'suspended') await S.audio.resume();
     // Phone mode: the microphone hears the other side, so it feeds the interviewer channel.
     const plan = S.device === 'mic'
       ? [['interviewer', S.mic]]
       : [['interviewer', S.share], ['you', S.mic]];
+    let callSrc = null; // the call's audio: echo reference for the mic
     for (const [role, stream] of plan) {
       if (!stream || !stream.getAudioTracks().length) continue;
       const stt = makeStt(role);
       stt.open();
       const src = S.audio.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
-      const node = new AudioWorkletNode(S.audio, 'pcm16');
+      // The mic gets the call as a second input and mutes the interviewer's
+      // voice leaking through the speakers (off: localStorage.echoGate = 'off').
+      const echoGate = role === 'you' && !!callSrc && echoGateOn();
+      const node = new AudioWorkletNode(S.audio, 'pcm16', { numberOfInputs: echoGate ? 2 : 1, processorOptions: { echoGate } });
+      if (role === 'interviewer') callSrc = src;
+      if (echoGate) callSrc.connect(node, 0, 1);
       node.port.onmessage = (ev) => {
         if (role === 'you' && S.micMuted) return;
         stt.send(ev.data.pcm);
