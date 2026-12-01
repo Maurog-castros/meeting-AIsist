@@ -3,8 +3,12 @@
 $u = $ctx['user'];
 $lic = $ctx['license'];
 $isCalls = $view !== 'job';
+$views = allowed_views($ctx);
 $supportEmail = cfg('support_email', cfg('admin_emails', [''])[0] ?? '');
-$nav = function (string $v, string $ico, string $label) use ($view): string {
+$nav = function (string $v, string $ico, string $label) use ($view, $views): string {
+    if (!in_array($v, $views, true)) {
+        return '';
+    }
     $active = $view === $v ? ' active' : '';
     return '<a class="nav-item' . $active . '" href="/?view=' . $v . '">' . icon($ico) . '<span>' . h($label) . '</span></a>';
 };
@@ -40,10 +44,12 @@ $titles = [
     </div>
 
     <div class="sb-body">
+      <?php if (in_array('job', $views, true)): ?>
       <div class="segmented">
         <a class="<?= $isCalls ? 'on' : '' ?>" href="/?view=interview">Llamadas</a>
         <a class="<?= !$isCalls ? 'on' : '' ?>" href="/?view=job">Búsqueda</a>
       </div>
+      <?php endif; ?>
 
       <?php if ($isCalls): ?>
       <div class="nav-label">Sesiones</div>
@@ -72,7 +78,7 @@ $titles = [
           <?php else: ?>
             <b>Plan gratuito</b>
           <?php endif; ?>
-          <p>Mejora tu plan para uso completo.</p>
+          <p><?= $ctx['kinds'] === ['meeting'] ? 'Incluye reuniones. Mejora tu plan para entrevistas, llamadas y clases.' : 'Mejora tu plan para uso completo.' ?></p>
           <a class="btn btn-dark btn-block" href="mailto:<?= h($supportEmail) ?>?subject=<?= rawurlencode('Mejorar plan Asistente') ?>">Mejorar plan</a>
         <?php else: ?>
           <div class="plan-top"><span class="plan-tag plan-tag-pro"><?= icon('crown', 15) ?><?= h($lic['plan_name']) ?></span></div>

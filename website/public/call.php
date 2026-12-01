@@ -20,6 +20,11 @@ if (!$session) {
     header('Location: /');
     exit;
 }
+if (!in_array($session['kind'], $ctx['kinds'], true) && $session['status'] !== 'ended') {
+    // Free plan: only meetings can be run (ended sessions stay readable below).
+    header('Location: /');
+    exit;
+}
 if ($session['status'] === 'ended') {
     header('Location: /session.php?id=' . (int) $session['id']);
     exit;
@@ -63,6 +68,7 @@ $boot = [
     'files'       => array_map(fn($f) => ['id' => (int) $f['id'], 'kind' => $f['kind'], 'name' => $f['original_name']], $userFiles),
     'history'     => $history,
     'open_items'  => $openItems,
+    'kinds'       => $ctx['kinds'],
     'user'        => ['name' => $ctx['user']['name'] ?? '', 'picture' => $ctx['user']['picture'] ?? ''],
 ];
 

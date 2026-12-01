@@ -3,7 +3,7 @@
 $st = $ctx['db']->prepare("SELECT id, original_name FROM user_files WHERE user_id = ? AND kind = 'resume' ORDER BY created_at DESC");
 $st->execute([$ctx['uid']]);
 $resumeOpts = $st->fetchAll();
-$defaultKind = in_array($view, ['interview', 'regular', 'mock', 'meeting', 'class'], true) ? $view : 'interview';
+$defaultKind = in_array($view, $ctx['kinds'], true) ? $view : $ctx['kinds'][0];
 $st = $ctx['db']->prepare('SELECT default_prefs FROM users WHERE id = ?');
 $st->execute([$ctx['uid']]);
 $meetingName = (string) ((json_decode((string) $st->fetchColumn(), true) ?: [])['user_name'] ?? '');
@@ -20,7 +20,7 @@ $blocked = $ctx['left'] !== null && $ctx['left'] <= 0;
       <div class="alert">Usaste todas tus sesiones gratis. Mejora tu plan para crear más.</div>
     <?php endif; ?>
     <div class="seg-pick">
-      <?php foreach (['interview' => ['briefcase', 'Entrevista'], 'regular' => ['phone', 'Regular'], 'mock' => ['bot', 'Práctica'], 'meeting' => ['users', 'Reunión'], 'class' => ['book', 'Clase']] as $k => [$ic, $lb]): ?>
+      <?php foreach (['interview' => ['briefcase', 'Entrevista'], 'regular' => ['phone', 'Regular'], 'mock' => ['bot', 'Práctica'], 'meeting' => ['users', 'Reunión'], 'class' => ['book', 'Clase']] as $k => [$ic, $lb]): if (!in_array($k, $ctx['kinds'], true)) continue; ?>
         <label><input type="radio" name="kind" value="<?= $k ?>" <?= $k === $defaultKind ? 'checked' : '' ?>><span><?= icon($ic, 16) ?><?= $lb ?></span></label>
       <?php endforeach; ?>
     </div>

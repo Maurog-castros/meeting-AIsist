@@ -49,7 +49,10 @@ switch ($action) {
         if ($ctx['left'] !== null && $ctx['left'] <= 0) {
             out(['error' => 'No te quedan sesiones gratis. Mejora tu plan.'], 403);
         }
-        $kind = in_array($in['kind'] ?? '', SESSION_KINDS, true) ? $in['kind'] : 'interview';
+        $kind = in_array($in['kind'] ?? '', SESSION_KINDS, true) ? $in['kind'] : $ctx['kinds'][0];
+        if (!in_array($kind, $ctx['kinds'], true)) {
+            out(['error' => 'Tu plan gratuito incluye solo reuniones. Mejora tu plan para usar este tipo de sesión.'], 403);
+        }
         $company = trim((string) ($in['company'] ?? ''));
         if ($company === '') {
             out(['error' => is_meeting_kind($kind) ? 'El nombre es obligatorio' : 'La empresa es obligatoria'], 422);
@@ -219,6 +222,9 @@ switch ($action) {
     case 'update_session':
         $s = $ownSession((int) ($in['id'] ?? 0));
         $kind = in_array($in['kind'] ?? '', SESSION_KINDS, true) ? $in['kind'] : $s['kind'];
+        if (!in_array($kind, $ctx['kinds'], true)) {
+            out(['error' => 'Tu plan gratuito incluye solo reuniones. Mejora tu plan para usar este tipo de sesión.'], 403);
+        }
         $company = trim((string) ($in['company'] ?? $s['company']));
         if ($company === '') {
             out(['error' => is_meeting_kind($kind) ? 'El nombre es obligatorio' : 'La empresa es obligatoria'], 422);

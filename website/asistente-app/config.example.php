@@ -19,6 +19,7 @@ return [
     // 'stt_url'         => 'wss://stt.iamiko.cl/v1/listen',
     // 'stt_model'       => 'nova-2',
     // 'free_session_minutes' => 10,     // límite por sesión en plan gratis (0 = sin límite)
+    // 'free_session_kinds'   => ['meeting'], // tipos de sesión del plan gratis (registro con Google)
 
     // Emails que entran como admin con licencia vitalicia.
     'admin_emails' => ['maurog.castros@gmail.com'],

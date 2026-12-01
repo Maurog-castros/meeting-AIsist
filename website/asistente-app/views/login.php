@@ -31,6 +31,15 @@ $errors = [
     <div class="g_id_signin" data-type="standard" data-size="large" data-theme="outline"
          data-text="signin_with" data-shape="pill" data-locale="es" data-logo_alignment="left" data-width="300"></div>
   </div>
+  <div class="login-sep"><span>¿Aún no tienes cuenta?</span></div>
+  <section class="signup" id="registro">
+    <p class="muted">Regístrate gratis con tu cuenta de Google. El plan gratuito incluye <b>reuniones</b>:
+      notas en vivo, respuestas sugeridas cuando te preguntan a ti y resumen al terminar.</p>
+    <div class="gbtn">
+      <div class="g_id_signin" data-type="standard" data-size="large" data-theme="filled_blue"
+           data-text="signup_with" data-shape="pill" data-locale="es" data-logo_alignment="left" data-width="300"></div>
+    </div>
+  </section>
   <p class="muted" style="margin:22px 0 0;font-size:13px"><a href="/descargar.php" style="color:inherit">Descargar la app para Windows o Mac</a></p>
 </main>
 </body>

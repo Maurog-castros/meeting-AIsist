@@ -11,6 +11,9 @@ Sitio en https://asistente.maurocastro.cl (PHP 8.4 + MariaDB, cPanel).
 | `deploy/`          | —                                           | script de empaquetado |
 
 - Login: Google Identity Services; el servidor valida el ID token con `tokeninfo` (no usa client secret).
+- Registro: el login muestra «Registrarse con Google» (mismo flujo). Cada cuenta nueva recibe el plan Gratis,
+  que por ahora solo permite **reuniones** (+ Documentos como contexto); `free_session_kinds` en `config.php` lo cambia.
+  Pro / Vitalicia ven todos los tipos. El límite se aplica en `index.php`, `api.php`, `call.php` y `stream.php`.
 - `config.php` solo existe en el servidor (credenciales MySQL). Plantilla: `asistente-app/config.example.php`.
 - Migraciones: `asistente-app/migrations/NNN_*.sql` se aplican solas en la primera conexión a la BD
   (tabla `schema_migrations`). Para cambiar el esquema, agregar un archivo nuevo; no editar los aplicados.

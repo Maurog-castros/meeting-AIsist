@@ -38,6 +38,7 @@ $st->execute([(int) ($in['id'] ?? 0), $ctx['uid']]);
 $s = $st->fetch();
 if (!$s) fail('Sesión no encontrada', 404);
 if ($s['status'] !== 'live') fail('La sesión no está en curso', 409);
+if (!in_array($s['kind'], $ctx['kinds'], true)) fail('Tu plan gratuito incluye solo reuniones.', 403);
 
 $freeMin = (int) cfg('free_session_minutes', 10);
 if ($s['is_free'] && $freeMin > 0 && $s['started_at'] && time() - strtotime($s['started_at']) > $freeMin * 60) {

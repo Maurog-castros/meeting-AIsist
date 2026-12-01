@@ -296,11 +296,11 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
       <div class="step" data-step="1">
         <div class="f-label">Tipo de sesión</div>
         <div class="seg" id="kind-seg">
-          <label><input type="radio" name="kind" value="interview"><span><?= icon('briefcase', 16) ?>Entrevista</span></label>
-          <label><input type="radio" name="kind" value="regular"><span><?= icon('phone', 16) ?>Regular</span></label>
-          <label><input type="radio" name="kind" value="mock"><span><?= icon('bot', 16) ?>Práctica</span></label>
-          <label><input type="radio" name="kind" value="meeting"><span><?= icon('users', 16) ?>Reunión</span></label>
-          <label><input type="radio" name="kind" value="class"><span><?= icon('book', 16) ?>Clase</span></label>
+          <?php if (in_array('interview', $boot['kinds'], true)): ?><label><input type="radio" name="kind" value="interview"><span><?= icon('briefcase', 16) ?>Entrevista</span></label><?php endif; ?>
+          <?php if (in_array('regular', $boot['kinds'], true)): ?><label><input type="radio" name="kind" value="regular"><span><?= icon('phone', 16) ?>Regular</span></label><?php endif; ?>
+          <?php if (in_array('mock', $boot['kinds'], true)): ?><label><input type="radio" name="kind" value="mock"><span><?= icon('bot', 16) ?>Práctica</span></label><?php endif; ?>
+          <?php if (in_array('meeting', $boot['kinds'], true)): ?><label><input type="radio" name="kind" value="meeting"><span><?= icon('users', 16) ?>Reunión</span></label><?php endif; ?>
+          <?php if (in_array('class', $boot['kinds'], true)): ?><label><input type="radio" name="kind" value="class"><span><?= icon('book', 16) ?>Clase</span></label><?php endif; ?>
         </div>
         <p class="c-sub" id="kind-note" hidden>Una llamada iniciada ya no puede convertirse en entrevista de práctica.</p>
         <label class="f-label" for="f-company" data-kind-label="company">Empresa</label>

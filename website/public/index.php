@@ -9,9 +9,10 @@ if (!$user) {
 }
 
 $ctx = load_app_context();
-$view = $_GET['view'] ?? 'interview';
-if (!in_array($view, ['interview', 'regular', 'mock', 'meeting', 'class', 'resumes', 'documents', 'job'], true)) {
-    $view = 'interview';
+$views = allowed_views($ctx);
+$view = $_GET['view'] ?? $views[0];
+if (!in_array($view, $views, true)) {
+    $view = $views[0];
 }
 
 if ($ctx['db'] && in_array($view, ['interview', 'regular', 'mock', 'meeting', 'class'], true)) {

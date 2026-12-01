@@ -209,16 +209,40 @@ function load_app_context(): array
         $used = (int) $st->fetchColumn();
     }
     $limit = $license['session_limit'] ?? null;
+    $isFree = !$license || ($license['plan_code'] ?? 'free') === 'free';
     return [
         'user'    => $user,
         'uid'     => $uid,
         'db'      => $uid ? $pdo : null,
         'license' => $license,
-        'is_free' => !$license || ($license['plan_code'] ?? 'free') === 'free',
+        'is_free' => $isFree,
+        'kinds'   => allowed_kinds($isFree),
         'used'    => $used,
         'limit'   => $limit === null ? null : (int) $limit,
         'left'    => $limit === null ? null : max(0, (int) $limit - $used),
     ];
+}
+
+/**
+ * Session kinds the user can create and open. Free plan (self-registered
+ * accounts): only meetings for now; config 'free_session_kinds' overrides.
+ */
+function allowed_kinds(bool $isFree): array
+{
+    $all = ['interview', 'regular', 'mock', 'meeting', 'class'];
+    if (!$isFree) {
+        return $all;
+    }
+    $k = array_values(array_intersect($all, (array) cfg('free_session_kinds', ['meeting'])));
+    return $k ?: ['meeting'];
+}
+
+/** Dashboard views the user can open: allowed session kinds + documents (+ the rest on paid plans). */
+function allowed_views(array $ctx): array
+{
+    return $ctx['is_free']
+        ? array_merge($ctx['kinds'], ['documents'])
+        : array_merge($ctx['kinds'], ['resumes', 'documents', 'job']);
 }
 
 function current_license(int $uid): ?array
