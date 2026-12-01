@@ -44,6 +44,21 @@ Sitio en https://asistente.maurocastro.cl (PHP 8.4 + MariaDB, cPanel).
 
 ## Desplegar
 
+Automático: el workflow «Publicar sitio web» (`.github/workflows/deploy-website.yml`) corre en cada push a
+`main` que toque `website/asistente-app/` o `website/public/` (o a mano desde Actions). Revisa la sintaxis PHP y
+sube los mismos archivos que el zip con `website/deploy/deploy_site.py` por FTPS: cada archivo va a un nombre
+temporal y se renombra, primero `asistente-app/` y después el docroot. Nunca toca `config.php`, `uploads/`,
+`descargas/` ni `transcripciones-desktop/`, y no borra archivos que ya no existan en el repo.
+
+- Secretos: `FTPS_HOST` y `SITE_FTPS_USER` / `SITE_FTPS_PASSWORD`, una cuenta FTP con raíz en `/home/maurocastro`
+  (sin ellos usa `FTPS_USER` / `FTPS_PASSWORD`). Variable opcional `SITE_FTPS_ROOT` si ambas carpetas cuelgan de
+  una subcarpeta del login.
+- Si la cuenta no ve `asistente-app/` y `asistente.maurocastro.cl/`, o falta `asistente-app/config.php`, se detiene
+  sin subir nada.
+- `python website/deploy/deploy_site.py --dry-run` lista lo que subiría.
+
+Manual (zip):
+
 ```
 python website/deploy/package.py
 ```

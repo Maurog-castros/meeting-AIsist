@@ -1,0 +1,53 @@
+# Publishes the website code (website/asistente-app + website/public) to
+# asistente.maurocastro.cl over FTPS on every push to main that touches it,
+# or manually from Actions > "Publicar sitio web" > Run workflow.
+# Never uploads config.php, uploads/, descargas/ or transcripciones-desktop/.
+#
+# Secrets: FTPS_HOST, and SITE_FTPS_USER / SITE_FTPS_PASSWORD for an FTP
+# account whose root is /home/maurocastro (it must see asistente-app/ and
+# asistente.maurocastro.cl/). Without them the FTPS_USER / FTPS_PASSWORD
+# account is tried; the script stops before uploading if it can't see both.
+# Optional repository variable SITE_FTPS_ROOT: folder under the FTP login
+# directory that holds both (empty = the login directory).
+name: Publicar sitio web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/asistente-app/**'
+      - 'website/public/**'
+      - 'website/deploy/deploy_site.py'
+      - 'website/deploy/package.py'
+      - '.github/workflows/deploy-website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asistente-website
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Revisar sintaxis PHP
+        run: |
+          status=0
+          while IFS= read -r -d '' f; do
+            php -l "$f" > /dev/null || status=1
+          done < <(find website/asistente-app website/public -name '*.php' -print0)
+          exit $status
+
+      - name: Publicar por FTPS
+        env:
+          FTPS_HOST: ${{ secrets.FTPS_HOST }}
+          FTPS_USER: ${{ secrets.SITE_FTPS_USER || secrets.FTPS_USER }}
+          FTPS_PASSWORD: ${{ secrets.SITE_FTPS_PASSWORD || secrets.FTPS_PASSWORD }}
+          FTPS_ROOT: ${{ vars.SITE_FTPS_ROOT }}
+        run: python3 website/deploy/deploy_site.py
