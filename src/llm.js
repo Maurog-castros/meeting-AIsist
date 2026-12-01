@@ -7,6 +7,14 @@ const DEFAULT_RESPONSE_CHARS = 500;
 const MIN_RESPONSE_CHARS = 120;
 const MAX_RESPONSE_CHARS = 1500;
 const DEFAULT_RESPONSE_FORMAT = 'bullets';
+// Answer formats (same as the web version): full script to read word for
+// word, opening line + bullets, or bullets only. 'paragraph' is the older
+// name of 'full' (asistente.conf "formato = parrafo").
+const RESPONSE_FORMATS = ['full', 'script', 'bullets'];
+const RESPONSE_TONES = ['simple', 'professional', 'technical', 'friendly'];
+const DEFAULT_RESPONSE_TONE = 'simple';
+// Length presets shown in Configuración (they just set responseChars).
+const LENGTH_PRESETS = { short: 320, balanced: 600, detailed: 1100 };
 const MAX_RESPONSE_INSTRUCTIONS = 4000;
 const MAX_MEETING_CONTEXT = 4000;
 
@@ -61,7 +69,48 @@ function normalizeResponseChars(value) {
 }
 
 function normalizeResponseFormat(value) {
-  return value === 'paragraph' ? 'paragraph' : DEFAULT_RESPONSE_FORMAT;
+  if (value === 'paragraph') return 'full';
+  return RESPONSE_FORMATS.includes(value) ? value : DEFAULT_RESPONSE_FORMAT;
+}
+
+function normalizeResponseTone(value) {
+  return RESPONSE_TONES.includes(value) ? value : DEFAULT_RESPONSE_TONE;
+}
+
+const TONE_RULES = {
+  simple: 'Tono simple: palabras comunes, frases cortas, fácil de leer de un vistazo.',
+  professional: 'Tono formal: preciso, seguro y profesional sin sonar rígido.',
+  technical: 'Tono técnico: usa la terminología correcta y detalles concretos de implementación.',
+  friendly: 'Tono cercano: cálido y conversacional, como hablando con un colega.',
+};
+
+// Format + STAR + filler-word rules for interview answers.
+function formatRulesFor(context) {
+  const format = normalizeResponseFormat(context && context.responseFormat);
+  const rules = {
+    full: [
+      '- FORMATO: guion completo para leer palabra por palabra: texto continuo, natural y desarrollado en uno o dos párrafos.',
+      '- No uses viñetas, listas, encabezados ni numeración.',
+    ],
+    script: [
+      '- FORMATO: SIEMPRE empieza con una frase inicial natural (sin viñeta) que responde directo, y luego una lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
+      '- Cada viñeta debe expresar una sola idea fácil de decir en voz alta.',
+    ],
+    bullets: [
+      '- FORMATO: lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
+      '- Cada viñeta es una idea para decir con tus propias palabras, no una frase para leer.',
+    ],
+  }[format];
+  if (context && context.responseStar === true) {
+    rules.push(format === 'full'
+      ? '- MÉTODO STAR: si la pregunta pide una experiencia o situación (conductual o situacional), cuenta la historia en orden Situación → Tarea → Acción → Resultado, de forma natural y sin rotular las partes.'
+      : '- MÉTODO STAR: si la pregunta pide una experiencia o situación (conductual o situacional), usa exactamente 4 viñetas que empiecen con "• **Situación:**", "• **Tarea:**", "• **Acción:**" y "• **Resultado:**" (si hay frase inicial, va antes). En otras preguntas ignora esta regla.');
+  }
+  if (context && context.responseFiller === true && format === 'full') {
+    rules.push('- MULETILLAS: incluye 2 o 3 muletillas naturales del habla ("bueno", "mira", "la verdad es que", "o sea") para que suene espontáneo y no leído. Sin exagerar.');
+  }
+  rules.push('- ' + TONE_RULES[normalizeResponseTone(context && context.responseTone)]);
+  return rules;
 }
 
 function normalizeResponseInstructions(value) {
@@ -136,17 +185,8 @@ function buildInstructions(context, role) {
   const candidate = role === 'candidate';
   const hasCv = !!String(context && context.cv || '').trim();
   const responseChars = normalizeResponseChars(context && context.responseChars);
-  const responseFormat = normalizeResponseFormat(context && context.responseFormat);
   const responseInstructions = instructionsFor(context);
-  const formatRules = responseFormat === 'paragraph'
-    ? [
-      '- FORMATO: texto continuo, natural y desarrollado en uno o dos párrafos.',
-      '- No uses viñetas, listas, encabezados ni numeración.',
-    ]
-    : [
-      '- FORMATO: lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
-      '- Cada viñeta debe expresar una sola idea fácil de decir en voz alta.',
-    ];
+  const formatRules = formatRulesFor(context);
   const header = candidate
     ? [
       'Eres el copiloto de entrevista del CANDIDATO durante una entrevista por Teams/Meet.',
@@ -163,6 +203,10 @@ function buildInstructions(context, role) {
       'Eres el copiloto de entrevista del CANDIDATO durante una entrevista por Teams/Meet.',
       'Recibes la transcripcion de lo que dice el ENTREVISTADOR.',
       '',
+      'PASO 1 — DECIDE: mira SOLO la última intervención. ¿Es una pregunta o un pedido que el candidato deba responder (ej: "cuéntame…", "¿cómo harías…?", "explícame…")? Si NO lo es — saludos, cortesías, "¿me escuchas?", "se escucha bien", confirmaciones, comentarios, frases cortadas — responde EXACTAMENTE "—" y nada más. Ante la duda, "—".',
+      '- También "—" cuando el entrevistador está explicando, contando contexto o hablando de sí mismo, de la empresa o del cargo sin pedirme nada.',
+      '- También "—" si la frase llega cortada o mal transcrita y no se entiende qué preguntan: no adivines.',
+      '',
       'TAREA: si la ultima intervencion es una pregunta o pide algo que el candidato deba responder,',
       `redacta una respuesta oral natural de hasta ${responseChars} caracteres, incluyendo espacios.`,
       'Reglas de la respuesta:',
@@ -170,19 +214,27 @@ function buildInstructions(context, role) {
       ...formatRules,
       '- Varía el inicio y evita repetir "Yo" o "En mi experiencia" mecánicamente.',
       '- Alineada a las FUNCIONES DEL CARGO y respaldada por el CV cuando aplique.',
+      '- Si el entrevistador ya describió el cargo, el equipo o la tecnología (ej. "todo es GCP"), eso manda sobre la DESCRIPCION DEL CARGO cargada: no hables de tecnologías o equipos que él descartó.',
+      '- No repitas un logro, cifra o proyecto que ya usaste en respuestas anteriores de esta entrevista: elige otra experiencia del CV o menciónalo en una frase ("como te comenté…").',
     ];
   return [
     ...header,
-    '- Concreta, cálida y profesional. Sin relleno, preámbulos, jerga corporativa ni datos inventados.',
+    '- Concreta y natural. Sin relleno, preámbulos, jerga corporativa ni datos inventados.',
     `- Límite estricto: ${responseChars} caracteres. Termina la idea antes de alcanzar el límite.`,
     '- NUNCA inventes empresas, proyectos, cifras, porcentajes ni tecnologías que no aparezcan en el CV.',
+    '- NUNCA inventes datos personales del candidato (pretensión de renta, disponibilidad o fecha de ingreso, nombres de personas con quienes habló): escribe "[tu dato]" para que el candidato lo complete.',
     hasCv || candidate
       ? null
-      : '- No hay CV: no afirmes experiencia concreta; explica el concepto y cómo lo abordarías, sin casos ni números.',
+      : '- No hay CV: responde igual en primera persona con un enfoque general y creíble (cómo lo abordo, qué priorizo), sin inventar empresas, nombres de proyectos ni cifras.',
+    '- NUNCA menciones el CV, la descripción del cargo ni que falta información: usa lo que tengas como tu propia experiencia.',
     responseInstructions ? '' : null,
     responseInstructions ? '=== INSTRUCCIONES PERSONALES DEL CANDIDATO ===' : null,
     responseInstructions || null,
-    responseInstructions ? 'Aplica estas instrucciones sin contradecir las reglas anteriores ni inventar datos.' : null,
+    responseInstructions ? [
+      'Aplica estas instrucciones. En cantidad de viñetas, largo de cada viñeta y estructura (STAR, X-Y-Z) mandan sobre las reglas de FORMATO anteriores.',
+      'No mandan sobre el límite de caracteres ni sobre la prohibición de inventar: si permiten aproximar una cifra, hazlo solo como rango creíble sobre un logro que sí está en el CV.',
+      'Nunca pongas dos marcadores de viñeta seguidos ("• •").',
+    ].join('\n') : null,
     'Si la intervencion NO es una pregunta ni requiere respuesta, responde EXACTAMENTE con "—".',
   ].filter((line) => line !== null).join('\n');
 }
@@ -793,6 +845,11 @@ module.exports = {
   limitResponse,
   normalizeResponseChars,
   normalizeResponseFormat,
+  normalizeResponseTone,
+  formatRulesFor,
+  RESPONSE_FORMATS,
+  RESPONSE_TONES,
+  LENGTH_PRESETS,
   normalizeResponseInstructions,
   buildPracticeQuestionPrompt,
   buildPracticeEvaluationPrompt,

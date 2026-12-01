@@ -11,7 +11,10 @@ const full = {
   cv: '# Ana\n[2020] Consultora Odoo\n\[x] literal',
   jd: '',
   responseChars: 600,
-  responseFormat: 'paragraph',
+  responseFormat: 'full',
+  responseTone: 'technical',
+  responseStar: true,
+  responseFiller: true,
   responseInstructions: 'viñetas STAR',
   meetingInstructions: 'Eres mi asistente en el kick off.\n\nPRIORIDAD\n1. Responder',
   classInstructions: '',
@@ -35,7 +38,7 @@ test('parse: archivo escrito a mano, con acentos, CRLF y comentarios', () => {
   assert.deepEqual(warnings, []);
   assert.equal(values.mode, 'meeting');
   assert.equal(values.userName, 'Ana');
-  assert.equal(values.responseFormat, 'paragraph');
+  assert.equal(values.responseFormat, 'full'); // "párrafo" = nombre antiguo de guion completo
   assert.equal(values.shareInterfaceVisible, true);
   assert.equal(values.meetingInstructions, 'Habla corto.\n# esto es parte del texto');
   assert.equal(values.cv, 'Nada');
@@ -52,4 +55,17 @@ test('parse: secciones desconocidas dentro de un texto quedan como texto', () =>
   const { values } = parse('[cv]\nExperiencia\n[2019 - 2021] Analista\n[instrucciones_clase]\nResume');
   assert.equal(values.cv, 'Experiencia\n[2019 - 2021] Analista');
   assert.equal(values.classInstructions, 'Resume');
+});
+
+test('formato, tono, STAR y muletillas: nombres en español', () => {
+  const { values, warnings } = parse('formato = Guion + viñetas\ntono = Técnico\nmetodo_star = sí\nmuletillas = no');
+  assert.deepEqual(warnings, []);
+  assert.equal(values.responseFormat, 'script');
+  assert.equal(values.responseTone, 'technical');
+  assert.equal(values.responseStar, true);
+  assert.equal(values.responseFiller, false);
+  assert.equal(parse('formato = guion').values.responseFormat, 'full');
+  assert.equal(parse('formato = viñetas').values.responseFormat, 'bullets');
+  assert.equal(parse('formato = texto continuo').values.responseFormat, 'full');
+  assert.equal(parse('tono = gritón').warnings.length, 1);
 });

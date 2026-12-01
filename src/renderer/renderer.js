@@ -60,7 +60,17 @@ const sources = { them: null, me: null }; // active audio pipelines
 
 // --- status pill ---
 // kind: true/'err' for errors, 'busy' while generating, falsy otherwise.
+// Errors and reconnections also go to the session log ("## Incidencias"):
+// the pill only shows the latest one, so they were lost after the call.
+let events = []; // [{time: Date, text}]
+function logEvent(text) {
+  const last = events[events.length - 1];
+  if (last && last.text === text && Date.now() - last.time < 60000) return;
+  events.push({ time: new Date(), text: String(text) });
+  try { if (bubbles.length || answers.length) scheduleSessionLog(); } catch (_) {} // early startup: not declared yet
+}
 function setStatus(msg, kind) {
+  if (kind === true || kind === 'err') logEvent(msg);
   statusEl.textContent = msg;
   statusEl.title = msg;
   statusEl.classList.toggle('err', kind === true || kind === 'err');
@@ -295,7 +305,7 @@ function limitChars(text) {
 // are not cut either: the prompt already bounds them.
 const answerText = (a) => (a.mode === 'screenshot' ? String(a.text || '').trim()
   : isMeeting() && window.Notes.isReply(a.text) ? window.Notes.replyBody(a.text)
-  : limitChars(a.text));
+  : limitChars(window.Question.tidyAnswer(a.text)));
 const isMeetingReply = (a) => a.mode === 'reply' || (isMeeting() && window.Notes.isReply(a.text));
 // Paragraph lines -> <p>, "• "/"- " lines -> one <ul> per run of bullets,
 // ``` fenced blocks -> <pre> (code from screenshot answers).
@@ -311,13 +321,13 @@ function formatAnswer(target, text) {
     if (pre) { code.push(raw.replace(/\s+$/, '')); pre.textContent = code.join('\n'); continue; }
     const line = raw.trim();
     if (!line) continue;
-    const bullet = line.match(/^(?:[•●▪*]|-(?=\s))\s*(.*)$/);
+    const bullet = line.match(/^(?:[•●▪]|[*-](?=\s))\s*(.*)$/);
     if (bullet) {
       if (!ul) { ul = document.createElement('ul'); target.appendChild(ul); }
-      const li = document.createElement('li'); li.textContent = bullet[1]; ul.appendChild(li);
+      const li = document.createElement('li'); mdInline(li, bullet[1]); ul.appendChild(li);
     } else {
       ul = null;
-      const p = document.createElement('p'); p.textContent = line; target.appendChild(p);
+      const p = document.createElement('p'); mdInline(p, line); target.appendChild(p);
     }
   }
 }
@@ -666,17 +676,20 @@ window.api.onScreenshotDelta((reqId, text) => {
 // --- audio sources ---
 // The worklet hands over ready Int16 frames of SEND_SAMPLES (~200 ms) and a
 // level every ~100 ms: a handful of wake-ups per second instead of ~125.
-function recorderNode(ctx) {
+function recorderNode(ctx, echoGate) {
   return new AudioWorkletNode(ctx, 'recorder-worklet', {
-    processorOptions: { frameSamples: SEND_SAMPLES, levelSamples: SEND_SAMPLES / 2 },
+    numberOfInputs: echoGate ? 2 : 1,
+    processorOptions: { frameSamples: SEND_SAMPLES, levelSamples: SEND_SAMPLES / 2, echoGate },
   });
 }
+// Echo filter on the microphone (on unless localStorage.echoGate === 'off').
+const echoGateOn = () => { try { return localStorage.getItem('echoGate') !== 'off'; } catch (_) { return true; } };
 // Worklet → 200 ms Int16 frames → its gateway connection (+ level meter).
-async function startPipeline(stream, conn) {
+async function startPipeline(stream, conn, echoGate = false) {
   const ctx = new AudioContext({ sampleRate: SR });
   await ctx.audioWorklet.addModule('recorder-worklet.js');
   const src = ctx.createMediaStreamSource(stream);
-  const node = recorderNode(ctx);
+  const node = recorderNode(ctx, echoGate);
   const silent = ctx.createGain();
   silent.gain.value = 0;
   node.port.onmessage = (ev) => {
@@ -686,10 +699,28 @@ async function startPipeline(stream, conn) {
   };
   src.connect(node);
   node.connect(silent).connect(ctx.destination);
-  return { stream, ctx, src, node };
+  return { stream, ctx, src, node, echoGate, ref: null };
+}
+// Feeds the system audio (interviewer) into the microphone worklet's second
+// input, so it can mute the interviewer's voice leaking through the speakers.
+// Called whenever either source starts or stops.
+function syncEchoRef() {
+  const me = sources.me;
+  if (!me || !me.echoGate) return;
+  const them = sources.them;
+  if (them && !me.ref) {
+    try {
+      me.ref = me.ctx.createMediaStreamSource(them.stream);
+      me.ref.connect(me.node, 0, 1);
+    } catch (err) { me.ref = null; console.warn('[echo] ref', err.message || err); }
+  } else if (!them && me.ref) {
+    try { me.ref.disconnect(); } catch (_) {}
+    me.ref = null;
+  }
 }
 async function stopPipeline(p) {
   if (!p) return;
+  try { if (p.ref) p.ref.disconnect(); } catch (_) {}
   try { p.node.disconnect(); } catch (_) {}
   try { p.src.disconnect(); } catch (_) {}
   try { await p.ctx.close(); } catch (_) {}
@@ -710,8 +741,10 @@ function wireConn(who) {
       dropInterim(who);
       closeBubble(who);
       answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
+      logEvent('Conexión perdida (' + name + ', código ' + code + '); reintentando en ' + Math.round(delay / 1000) + ' s');
       setStatus('Reconectando ' + name + '… (' + code + ', ' + Math.round(delay / 1000) + ' s)', 'busy');
     } else {
+      logEvent('Reconectado (' + name + ')');
       setStatus(who === 'them' ? idleStatus() : 'Micrófono reconectado');
     }
   };
@@ -754,7 +787,8 @@ async function startSource(who) {
     wireConn(who);
     if (who === 'them') openThem();
     else conns.me.open(sttUrl, sttKey, sttModel, sttLang, suggestMode('me'));
-    sources[who] = await startPipeline(stream, conns[who]);
+    sources[who] = await startPipeline(stream, conns[who], who === 'me' && echoGateOn());
+    syncEchoRef();
     await configureGateway(true, who);
     setSourceUi(who, true);
     updateRunning();
@@ -769,6 +803,7 @@ async function startSource(who) {
 async function stopSource(who) {
   const p = sources[who];
   sources[who] = null;
+  syncEchoRef(); // before the interviewer's tracks stop
   try { conns[who].close(); } catch (_) {}
   await stopPipeline(p);
   dropInterim(who);
@@ -1113,8 +1148,12 @@ async function endMeeting() {
     // Chinese mode: wait for translations still in flight.
     await Promise.all(bubbles.filter((b) => b.tr && (b.trTimer || b.trPromise)).map((b) => translateBubble(b).catch(() => '')));
     if (!meeting) {
-      await clearAll(); // saves the session log (transcripciones/)
-      if (!statusEl.classList.contains('err')) setStatus('Entrevista terminada · log guardado en el 📚 Historial');
+      const dir = await clearAll(); // saves the session log (transcripciones/)
+      if (!statusEl.classList.contains('err')) {
+        const msg = 'Entrevista terminada · log guardado en el 📚 Historial';
+        setStatus(msg);
+        uploadEndedSession(dir, msg);
+      }
       return;
     }
     if (!(await summarizeConversation())) {
@@ -1122,8 +1161,10 @@ async function endMeeting() {
       return;
     }
     const wasClass = isClass();
-    await clearAll();
-    setStatus((wasClass ? 'Clase terminada' : 'Reunión terminada') + ' · resumen guardado en 🧠 Memoria (exporta a Word/PDF desde ahí)');
+    const dir = await clearAll();
+    const msg = (wasClass ? 'Clase terminada' : 'Reunión terminada') + ' · resumen guardado en 🧠 Memoria';
+    setStatus(msg + ' (exporta a Word/PDF desde ahí)');
+    uploadEndedSession(dir, msg);
   } finally {
     endingMeeting = false;
     btn.disabled = false;
@@ -1370,7 +1411,8 @@ function sessionSnapshot() {
   const screenshots = shots.filter((x) => x.file).map((x) => ({ file: x.file, prompt: x.prompt || '', time: x.time.toISOString() }));
   if (!transcript.length && !done.length && !screenshots.length) return null;
   const times = [...transcript, ...done, ...screenshots].map((x) => x.time).filter(Boolean).sort();
-  return { mode: appMode, startedAt: times[0], transcript, answers: done, screenshots };
+  const evs = events.map((e) => ({ time: e.time.toISOString(), text: e.text }));
+  return { mode: appMode, startedAt: times[0], transcript, answers: done, screenshots, events: evs };
 }
 // Main keeps the latest snapshot and autosaves it (periodically and on quit).
 let logTimer = null;
@@ -1409,11 +1451,26 @@ async function clearAll() {
   chipsEl.replaceChildren();
   answers = []; view = -1; renderAnswer();
   shots = [];
+  events = [];
   configureGateway(true); // forget previous turns on the gateway too
   if (saved) setStatus('Log guardado: ' + saved.split(/[\\/]/).pop());
   else if (!statusEl.classList.contains('err')) setStatus(running ? idleStatus() : 'Limpio');
+  return saved;
 }
-el('clear').onclick = clearAll;
+el('clear').onclick = () => clearAll();
+
+// After "Terminar": send the saved session folder to asistente.maurocastro.cl
+// (zip, filed by the license owner's email + start time). Runs in the
+// background; only a missing license or an error is shown.
+async function uploadEndedSession(dir, doneMsg) {
+  if (!dir) return;
+  let r;
+  try { r = await window.api.uploadSession(dir); } catch (err) { r = { ok: false, error: err.message || String(err) }; }
+  if (running || !statusEl.textContent.startsWith(doneMsg)) return; // user moved on: keep their status
+  if (r && r.ok) setStatus(doneMsg + ' · transcripción enviada');
+  else if (r && r.reason === 'no-license') setStatus(doneMsg + ' · no enviada: falta la clave de licencia en ⚙ Configuración', true);
+  else if (r && !r.skipped) setStatus(doneMsg + ' · no se pudo enviar la transcripción: ' + (r.error || 'error'), true);
+}
 
 // Global shortcuts (only registered while listening) arrive from main.
 window.api.onShortcut((name) => {
@@ -1556,10 +1613,50 @@ function showKeysInfo(info, msg, kind) {
   el('keysPath').textContent = info.present ? info.path : 'Sin archivo de claves';
   el('keysPath').title = info.path;
   el('keysMsg').textContent = msg || (info.missing.length
-    ? 'Faltan ' + info.missing.join(' y ') + '. Carga el archivo claves.env que te entregaron (no lo compartas).'
+    ? 'Faltan ' + info.missing.join(' y ') + '. Inicia sesión arriba (Cuenta) o carga el archivo claves.env que te entregaron.'
     : 'Claves configuradas. Para cambiarlas, carga otro archivo claves.env.');
   el('keysMsg').className = 'hint-text' + (kind ? ' ' + kind : info.missing.length ? ' err' : '');
 }
+// Cuenta: «Iniciar sesión» opens the website in the browser; the app gets the
+// license and access keys back (main.js reloads the window when keys change).
+const ACCOUNT_HINT = 'Inicia sesión con tu cuenta de asistente.maurocastro.cl (Google): la app recibe tu licencia y las claves de acceso. Al pulsar Terminar, la transcripción de la sesión se envía a asistente.maurocastro.cl para mejorar la calidad del servicio.';
+function showAccount(info, msg, kind) {
+  if (!info) return;
+  const signed = !!info.account;
+  el('accountPath').textContent = signed ? info.account : 'Sin sesión';
+  el('accountPath').title = signed ? info.account : '';
+  el('accountLogin').hidden = signed;
+  el('accountLogout').hidden = !signed;
+  el('accountCancel').hidden = true;
+  el('accountLogin').disabled = false;
+  el('accountMsg').textContent = msg || (signed
+    ? 'Sesión iniciada: licencia asignada. Al pulsar Terminar, la transcripción se envía a asistente.maurocastro.cl para mejorar la calidad del servicio.'
+    : ACCOUNT_HINT);
+  el('accountMsg').className = 'hint-text' + (kind ? ' ' + kind : '');
+  if (info.keys) showKeysInfo(info.keys);
+}
+el('accountLogin').onclick = async () => {
+  el('accountLogin').disabled = true;
+  el('accountCancel').hidden = false;
+  el('accountMsg').textContent = 'Se abrió el navegador: inicia sesión con Google y pulsa «Conectar app de escritorio».';
+  el('accountMsg').className = 'hint-text';
+  const r = await window.api.accountLogin();
+  if (!r) return;
+  if (!r.ok) {
+    const canceled = r.error === 'cancelado';
+    showAccount(r, canceled ? undefined : 'No se pudo iniciar sesión: ' + (r.error || 'error'), canceled ? '' : 'err');
+    return;
+  }
+  showAccount(r, r.keysDenied
+    ? '✓ Sesión iniciada (' + (r.plan || 'plan') + '). Tu plan no incluye las claves de acceso: pide un plan Pro o carga un archivo de claves.'
+    : '✓ Sesión iniciada · licencia y claves asignadas' + (r.reloading ? '. Reiniciando la ventana…' : ''), r.keysDenied ? 'err' : 'ok');
+};
+el('accountCancel').onclick = () => window.api.accountCancel();
+el('accountLogout').onclick = async () => {
+  if (!confirm('¿Cerrar sesión? Se quitarán la licencia y las claves de acceso de esta app.')) return;
+  showAccount(await window.api.accountLogout(), 'Sesión cerrada. Reiniciando la ventana…');
+};
+
 el('keysImport').onclick = async () => {
   const r = await window.api.importKeys();
   if (!r || r.canceled) return;
@@ -1608,8 +1705,13 @@ el('settings').onclick = async () => {
   el('cv').value = c.cv || '';
   el('jd').value = c.jd || '';
   el('responseChars').value = c.responseChars || 500;
-  const responseFormat = c.responseFormat === 'paragraph' ? 'paragraph' : 'bullets';
+  const responseFormat = c.responseFormat === 'paragraph' ? 'full'
+    : ['full', 'script', 'bullets'].includes(c.responseFormat) ? c.responseFormat : 'bullets';
   document.querySelector(`input[name="responseFormat"][value="${responseFormat}"]`).checked = true;
+  el('responseStar').checked = c.responseStar === true;
+  el('responseFiller').checked = c.responseFiller === true;
+  el('responseTone').value = c.responseTone || 'simple';
+  syncStyleControls();
   // One instructions field per mode; the textarea edits the current one.
   instructionsDraft = { interview: c.responseInstructions || '', meeting: c.meetingInstructions || '', class: c.classInstructions || '' };
   el('responseInstructions').value = instructionsDraft[appMode] || '';
@@ -1618,6 +1720,7 @@ el('settings').onclick = async () => {
   showTransparency(Number(c.transparency) || 0);
   showConfInfo(await window.api.confInfo());
   showKeysInfo(await window.api.keysInfo());
+  showAccount(await window.api.accountInfo());
   showLogDir(await window.api.logDirInfo(),
     'Se crea una carpeta «transcripciones» dentro de la que elijas. La sesión en curso sigue en su carpeta actual.');
   ctxInfoText();
@@ -1630,6 +1733,20 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && !el('ctxPanel').hidden) { ev.preventDefault(); closeCtxPanel(); }
 });
 const INSTRUCTIONS_FOR = { interview: 'entrevistas', meeting: 'reuniones', class: 'clases' };
+// Filler words only make sense in a full script; length presets set the number.
+function syncStyleControls() {
+  const full = document.querySelector('input[name="responseFormat"]:checked').value === 'full';
+  el('responseFiller').disabled = !full;
+  el('responseFillerLabel').classList.toggle('disabled', !full);
+  const chars = Number(el('responseChars').value);
+  document.querySelectorAll('.length-presets [data-chars]').forEach((b) => b.classList.toggle('on', Number(b.dataset.chars) === chars));
+}
+document.querySelectorAll('input[name="responseFormat"]').forEach((r) => r.addEventListener('change', syncStyleControls));
+el('responseChars').addEventListener('input', syncStyleControls);
+document.querySelectorAll('.length-presets [data-chars]').forEach((b) => b.addEventListener('click', () => {
+  el('responseChars').value = b.dataset.chars;
+  syncStyleControls();
+}));
 let instructionsDraft = { interview: '', meeting: '', class: '' };
 el('ctxSave').onclick = async () => {
   const charsInput = el('responseChars');
@@ -1643,6 +1760,9 @@ el('ctxSave').onclick = async () => {
     jd: el('jd').value,
     responseChars: charsInput.value,
     responseFormat: document.querySelector('input[name="responseFormat"]:checked').value,
+    responseTone: el('responseTone').value,
+    responseStar: el('responseStar').checked,
+    responseFiller: el('responseFiller').checked && !el('responseFiller').disabled,
     responseInstructions: instructionsDraft.interview,
     meetingInstructions: instructionsDraft.meeting,
     classInstructions: instructionsDraft.class,
@@ -1657,7 +1777,7 @@ el('ctxSave').onclick = async () => {
     el('ctxInfo').textContent = 'No se pudo guardar.';
     return;
   }
-  const formatLabel = r.responseFormat === 'paragraph' ? 'texto continuo' : 'lista de puntos';
+  const formatLabel = { full: 'guion completo', script: 'guion + viñetas', bullets: 'viñetas' }[r.responseFormat] || 'viñetas';
   el('ctxInfo').className = 'ok';
   el('ctxInfo').textContent = isMeeting() ? '✓ Guardado' : '✓ Guardado · ' + r.responseChars + ' caracteres · ' + formatLabel;
   if (!running && !statusEl.classList.contains('err')) setStatus('Listo — pulsa 🖥 para escuchar');

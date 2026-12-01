@@ -110,6 +110,17 @@
     return hits / own.length >= 0.7;
   }
 
+  // Model output cleanup: "• • **Situación:**" (the STAR rule and personal
+  // instructions both asked for a bullet) -> "• **Situación:**", and no blank
+  // lines between bullets.
+  function tidyAnswer(text) {
+    return String(text || '')
+      .replace(/^[ \t]*(?:[•●▪][ \t]*)+(?:[*-][ \t]+)?/gm, '• ')
+      .replace(/^[ \t]*[*-][ \t]+(?:[•●▪][ \t]*)+/gm, '• ')
+      .replace(/\n[ \t]*\n(?=[ \t]*•)/g, '\n')
+      .trim();
+  }
+
   // Questions asked by the other side in a saved transcripcion.md, with the
   // date and time of each one. Lines look like "**[15:32:27] Entrevistador:** …";
   // the date comes from "- Inicio: 2026-11-25 15:16:02" and rolls over at
@@ -136,5 +147,5 @@
     return out;
   }
 
-  return { needsAnswer, isAskedQuestion, isClearQuestionEnd, isBackchannel, isEcho, extractQuestions };
+  return { needsAnswer, isAskedQuestion, isClearQuestionEnd, isBackchannel, isEcho, tidyAnswer, extractQuestions };
 });

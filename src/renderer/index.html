@@ -176,9 +176,9 @@
   .hint-text { font-size:11px; color:var(--mut); font-weight:400; }
   #transparency { flex:1; min-width:140px; accent-color:#6ea8fe; cursor:pointer; }
   #transparencyValue { min-width:38px; text-align:right; font-variant-numeric:tabular-nums; font-size:12px; color:var(--fg); }
-  #logDirPath, #confFilePath, #keysPath { flex:1; min-width:0; font-size:11.5px; color:var(--fg); background:var(--card); border:1px solid var(--line);
+  #logDirPath, #confFilePath, #keysPath, #accountPath { flex:1; min-width:0; font-size:11.5px; color:var(--fg); background:var(--card); border:1px solid var(--line);
         border-radius:8px; padding:6px 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; }
-  #logDirMsg.err, #confFileMsg.err, #keysMsg.err { color:#ff8a8a; }
+  #logDirMsg.err, #confFileMsg.err, #keysMsg.err, #accountMsg.err { color:#ff8a8a; }
   #keysMsg.ok { color:var(--ok); }
   #ctxPanel textarea, #ctxPanel input[type="text"] { width:100%; resize:vertical; background:var(--card); color:var(--fg);
     border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12px; line-height:1.45; font-family:inherit; }
@@ -192,6 +192,12 @@
   .format-options legend { padding:0 4px; font-size:11.5px; font-weight:600; color:var(--fg); }
   .format-options label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:12px; }
   .format-options input { accent-color:var(--acc); }
+  .format-options + .format-options { margin-top:8px; }
+  .format-options select { font-size:12px; padding:2px 4px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); }
+  .format-options select option { color:#111; }
+  .format-options label.disabled { opacity:.45; cursor:not-allowed; }
+  .length-presets { display:flex; gap:6px; margin:6px 0 8px; }
+  .length-presets button.on { outline:1px solid var(--acc); }
   .share-option { display:flex; align-items:flex-start; gap:10px; cursor:pointer; padding:10px; font-size:12px;
     border:1px solid var(--line); border-radius:8px; }
   .share-option:hover { border-color:var(--line-strong); }
@@ -483,15 +489,44 @@
               value="500" aria-describedby="responseCharsHint" />
             <span id="responseCharsHint" class="hint-text">caracteres (120–1500)</span>
           </div>
+          <div class="length-presets" role="group" aria-label="Largo rápido">
+            <button type="button" class="small" data-chars="320" title="Respuesta rápida, solo lo esencial">Corta</button>
+            <button type="button" class="small" data-chars="600" title="Lo central con contexto útil">Equilibrada</button>
+            <button type="button" class="small" data-chars="1100" title="Más explicación y detalles de apoyo">Larga</button>
+          </div>
           <fieldset class="format-options">
             <legend>Formato</legend>
-            <label for="formatBullets">
-              <input id="formatBullets" name="responseFormat" type="radio" value="bullets" checked />
-              Lista de puntos
+            <label for="formatFull" title="Una respuesta que puedes leer palabra por palabra">
+              <input id="formatFull" name="responseFormat" type="radio" value="full" />
+              Guion completo
             </label>
-            <label for="formatParagraph">
-              <input id="formatParagraph" name="responseFormat" type="radio" value="paragraph" />
-              Texto continuo
+            <label for="formatScript" title="Frase inicial y luego viñetas de apoyo">
+              <input id="formatScript" name="responseFormat" type="radio" value="script" />
+              Guion + viñetas
+            </label>
+            <label for="formatBullets" title="Puntos breves para decir con tus propias palabras">
+              <input id="formatBullets" name="responseFormat" type="radio" value="bullets" checked />
+              Viñetas
+            </label>
+          </fieldset>
+          <fieldset class="format-options">
+            <legend>Estilo</legend>
+            <label for="responseStar" title="En preguntas sobre experiencias, ordena la respuesta en Situación, Tarea, Acción y Resultado">
+              <input id="responseStar" type="checkbox" />
+              Método STAR
+            </label>
+            <label for="responseFiller" id="responseFillerLabel" title="Agrega expresiones naturales como «bueno» o «mira» para que no suene leído. Solo con Guion completo">
+              <input id="responseFiller" type="checkbox" />
+              Usar muletillas
+            </label>
+            <label for="responseTone">
+              Tono
+              <select id="responseTone">
+                <option value="simple">Simple</option>
+                <option value="professional">Formal</option>
+                <option value="technical">Técnico</option>
+                <option value="friendly">Cercano</option>
+              </select>
             </label>
           </fieldset>
         </section>
@@ -512,6 +547,16 @@
             <output id="transparencyValue" for="transparency">0%</output>
           </div>
           <span id="transparencyHint" class="hint-text">0% = opaca · 90% = casi transparente. Se aplica al instante.</span>
+        </section>
+        <section class="ctx-section">
+          <span class="field" id="accountLabel" style="font-size:11.5px;font-weight:600">Cuenta</span>
+          <div class="ctx-row">
+            <span id="accountPath" aria-labelledby="accountLabel">Sin sesión</span>
+            <button id="accountLogin" type="button">Iniciar sesión…</button>
+            <button id="accountCancel" type="button" hidden>Cancelar</button>
+            <button id="accountLogout" type="button" hidden>Cerrar sesión</button>
+          </div>
+          <span id="accountMsg" class="hint-text" role="status">Inicia sesión con tu cuenta de asistente.maurocastro.cl (Google): la app recibe tu licencia y las claves de acceso. Al pulsar Terminar, la transcripción de la sesión se envía a asistente.maurocastro.cl para mejorar la calidad del servicio.</span>
         </section>
         <section class="ctx-section">
           <span class="field" id="keysLabel" style="font-size:11.5px;font-weight:600">Claves de acceso</span>
