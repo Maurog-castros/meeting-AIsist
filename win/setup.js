@@ -45,6 +45,7 @@ const pkg = require(path.join(ROOT, 'package.json'));
   const files = await builder.build({
     targets: builder.Platform.WINDOWS.createTarget('nsis', builder.Arch.x64),
     prepackaged: appDir,
+    publish: 'never', // CI attaches the files to the GitHub release itself
     config: {
       appId: 'cl.maurocastro.meetingaisist',
       productName: 'meeting-AIsist',
@@ -64,4 +65,13 @@ const pkg = require(path.join(ROOT, 'package.json'));
   for (const f of files.filter((f) => f.endsWith('.exe'))) {
     console.log('installer:', f, Math.round(fs.statSync(f).size / 1048576) + ' MB');
   }
+
+  // In-place update package read by the desktop app (src/selfUpdate.js):
+  // only resources/app (package.json + src/), a few hundred KB.
+  const zip = path.join(OUT, 'meeting-AIsist-win-app.zip');
+  fs.rmSync(zip, { force: true });
+  const q = (s) => "'" + s.replace(/'/g, "''") + "'";
+  require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    `Compress-Archive -Path ${q(path.join(appDir, 'resources', 'app', '*'))} -DestinationPath ${q(zip)}`], { stdio: 'inherit' });
+  console.log('update zip:', zip, Math.round(fs.statSync(zip).size / 1024) + ' KB');
 })().catch((e) => { console.error('ERROR:', e.message || e); process.exit(1); });

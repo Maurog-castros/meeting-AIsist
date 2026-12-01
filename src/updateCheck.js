@@ -41,6 +41,14 @@ function pickAsset(assets, platform, arch) {
   return null;
 }
 
+// Lightweight in-place update package (package.json + src/ only), attached to
+// every release by CI. Windows only: the Mac .app is code-signed as a whole.
+const APP_ZIP_NAME = 'meeting-AIsist-win-app.zip';
+function pickAppZip(assets, platform) {
+  if (platform !== 'win32') return null;
+  return (Array.isArray(assets) ? assets : []).find((a) => a && a.name === APP_ZIP_NAME) || null;
+}
+
 async function getJson(fetchImpl, url) {
   const res = await fetchImpl(url, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'meeting-AIsist-update-check' },
@@ -57,12 +65,15 @@ async function fetchLatest({ repo = DEFAULT_REPO, fetchImpl = fetch, platform = 
   const rel = await getJson(fetchImpl, api + '/releases/latest');
   if (rel && rel.tag_name && parseVersion(rel.tag_name)) {
     const asset = pickAsset(rel.assets, platform, arch);
-    return {
+    const zip = pickAppZip(rel.assets, platform);
+    const out = {
       version: parseVersion(rel.tag_name).join('.'),
       tag: rel.tag_name,
       url: (asset && asset.browser_download_url) || rel.html_url || `https://github.com/${repo}/releases/latest`,
       notes: String(rel.body || '').trim().slice(0, 600),
     };
+    if (zip && zip.browser_download_url) out.appZip = zip.browser_download_url;
+    return out;
   }
   const tags = await getJson(fetchImpl, api + '/tags?per_page=100');
   const best = (Array.isArray(tags) ? tags : [])
@@ -90,4 +101,4 @@ async function check({ current, state = {}, force = false, now = Date.now(), ...
   return { checked: true, update, state: next };
 }
 
-module.exports = { DEFAULT_REPO, DAY_MS, parseVersion, compareVersions, isDue, pickAsset, fetchLatest, check };
+module.exports = { DEFAULT_REPO, DAY_MS, APP_ZIP_NAME, parseVersion, compareVersions, isDue, pickAsset, pickAppZip, fetchLatest, check };

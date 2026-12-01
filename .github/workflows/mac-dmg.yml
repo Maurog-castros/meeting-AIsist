@@ -1,15 +1,15 @@
-# Builds meeting-AIsist-arm64.dmg (Apple Silicon) and meeting-AIsist-x64.dmg (Intel).
-# Run it from GitHub > Actions > "Instalador Mac (.dmg)" > Run workflow, or by
-# pushing a tag like v0.2.0. The .dmg files appear as artifacts of the run.
-# On a tag push (or a manual run with "tag" filled in) the .dmg files are also
-# attached to that GitHub Release, which the desktop update check reads; the
-# release is created if it does not exist yet.
+# Release: on a tag push like v0.2.0 (or Run workflow with "tag" filled in),
+# builds meeting-AIsist-arm64.dmg / -x64.dmg (Mac), meeting-AIsist-Setup.exe
+# (Windows first install) and meeting-AIsist-win-app.zip (Windows in-place
+# update: the desktop app downloads it on launch, swaps resources/app and
+# reopens). All of them are attached to the GitHub Release, created if needed.
+# Bump "version" in package.json to match the tag before tagging.
 #
 # The repository is public, so the .dmg carries NO access keys: each user
 # loads their claves.env from ⚙ Configuración > Cargar archivo de claves.
 # The app is ad-hoc signed (no Apple Developer account): the first time,
 # macOS asks to allow it in Ajustes del Sistema > Privacidad y seguridad.
-name: Instalador Mac (.dmg)
+name: Release (Mac + Windows)
 
 on:
   workflow_dispatch:
@@ -83,9 +83,50 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  windows:
+    name: Windows (Setup.exe + paquete de actualización)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+
+      # Builds dist/meeting-AIsist-Setup.exe (first install) and
+      # dist/meeting-AIsist-win-app.zip (in-place update read by the app).
+      - name: Construir instalador y paquete de actualización
+        run: npm run setup:win
+
+      - name: Verificar el paquete de actualización
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'appzip'
+          Expand-Archive dist/meeting-AIsist-win-app.zip $tmp -Force
+          if (-not (Test-Path "$tmp/package.json") -or -not (Test-Path "$tmp/src/main.js")) { throw 'zip sin package.json o src/main.js' }
+          foreach ($f in '.env','claves.env','asistente.conf') { if (Test-Path "$tmp/$f") { throw "$f dentro del zip" } }
+          $v = (Get-Content "$tmp/package.json" -Raw | ConvertFrom-Json).version
+          $tag = '${{ inputs.tag || github.ref_name }}'
+          if ($tag -like 'v*' -and "v$v" -ne $tag) { throw "package.json $v no coincide con el tag $tag" }
+          Get-Item dist/meeting-AIsist-Setup.exe, dist/meeting-AIsist-win-app.zip | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meeting-AIsist-win
+          path: |
+            dist/meeting-AIsist-Setup.exe
+            dist/meeting-AIsist-win-app.zip
+          retention-days: 30
+          if-no-files-found: error
+
   release:
-    name: adjuntar .dmg al release
-    needs: dmg
+    name: adjuntar instaladores al release
+    needs: [dmg, windows]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
@@ -97,18 +138,17 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: meeting-AIsist-mac-*
+          pattern: meeting-AIsist-*
           merge-multiple: true
 
-      - name: Subir .dmg al release
+      - name: Subir instaladores al release
         run: |
-          ls -lh meeting-AIsist-*.dmg
-          # The Windows installer is usually published first with
-          # `gh release create`; if not, create the release here.
+          ls -lh meeting-AIsist-*
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --title "meeting-AIsist $TAG" --generate-notes
           fi
-          gh release upload "$TAG" meeting-AIsist-*.dmg --clobber
+          # The desktop app updates itself from meeting-AIsist-win-app.zip.
+          gh release upload "$TAG" meeting-AIsist-*.dmg meeting-AIsist-Setup.exe meeting-AIsist-win-app.zip --clobber
 
   publish:
     needs: release

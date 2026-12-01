@@ -14,6 +14,7 @@ const assistantConf = require('./assistantConf');
 const sessionUpload = require('./sessionUpload');
 const desktopAuth = require('./desktopAuth');
 const updateCheck = require('./updateCheck');
+const selfUpdate = require('./selfUpdate');
 
 const APP_NAME = 'meeting-AIsist';
 const LEGACY_APP_NAME = 'ParakeetAI';
@@ -364,7 +365,7 @@ function updateTray() {
     { label: 'Paso del ratón (click-through)', type: 'checkbox', checked: clickThrough,
       accelerator: 'CommandOrControl+Shift+M', click: (item) => setClickThrough(item.checked) },
     { type: 'separator' },
-    { label: 'Buscar actualizaciones (v' + app.getVersion() + ')', click: () => runUpdateCheck(true) },
+    { label: 'Buscar actualizaciones (v' + app.getVersion() + ')', click: () => runUpdateCheck('manual') },
     { label: 'Salir', accelerator: 'CommandOrControl+Shift+Q', click: () => app.quit() },
   ]));
 }
@@ -378,9 +379,39 @@ function readUpdateState() {
 function writeUpdateState(st) {
   try { fs.writeFileSync(updateStateFile(), JSON.stringify(st, null, 2)); } catch (e) { console.log('[update]', e.message); }
 }
+// Packaged Windows build: updates replace resources\app in place (see selfUpdate.js).
+function canSelfUpdate() { return app.isPackaged && process.platform === 'win32'; }
+function updateLogFile() { return path.join(app.getPath('userData'), 'update.log'); }
+const APPLY_RETRY_MS = 6 * 60 * 60 * 1000;
+
+// Downloads the update, starts the swap script and quits; the script reopens
+// the app once the files are replaced.
+async function applyUpdate(u) {
+  writeUpdateState({
+    ...readUpdateState(),
+    applying: { to: u.version, from: app.getVersion(), at: Date.now() },
+    updateNotes: u.notes || '',
+  });
+  await selfUpdate.prepare({
+    url: u.appZip,
+    version: u.version,
+    fromVersion: app.getVersion(),
+    appDir: app.getAppPath(),
+    exePath: process.execPath,
+    logFile: updateLogFile(),
+  });
+  console.log('[update] aplicando v' + u.version + ': la app se reinicia');
+  app.quit();
+  setTimeout(() => app.exit(0), 4000); // in case something keeps the app alive
+}
+
 let updateBusy = false;
-async function runUpdateCheck(manual) {
+// mode: 'startup' (on launch: applies right away, no questions),
+//       'auto' (hourly, once a day: asks), 'manual' (tray: asks, always checks).
+async function runUpdateCheck(mode) {
   if (updateBusy) return;
+  const manual = mode === 'manual';
+  const startup = mode === 'startup';
   // Dev runs (npm start) only check when asked from the tray.
   if (!manual && !app.isPackaged) return;
   updateBusy = true;
@@ -388,16 +419,45 @@ async function runUpdateCheck(manual) {
     const r = await updateCheck.check({
       current: app.getVersion(),
       state: readUpdateState(),
-      force: !!manual,
+      force: manual || startup,
       repo: process.env.UPDATE_REPO || updateCheck.DEFAULT_REPO,
     });
-    if (r.checked) writeUpdateState(r.state);
+    if (r.checked) writeUpdateState({ ...readUpdateState(), lastCheck: r.state.lastCheck });
     if (r.checked) console.log('[update] actual', app.getVersion(), '| nueva:', r.update ? r.update.version : 'no');
     if (!r.update) {
       if (manual) await dialog.showMessageBox({ type: 'info', title: 'meeting-AIsist', message: 'Tienes la última versión (v' + app.getVersion() + ').' });
       return;
     }
     const u = r.update;
+
+    // In-place update. A recent failed attempt at this same version is not
+    // retried automatically (avoids a restart loop); the tray can still force it.
+    const st = readUpdateState();
+    const failedRecently = st.applying && st.applying.to === u.version && Date.now() - st.applying.at < APPLY_RETRY_MS;
+    if (u.appZip && canSelfUpdate() && (!failedRecently || manual)) {
+      if (!startup) {
+        const { response } = await dialog.showMessageBox({
+          type: 'info',
+          title: 'Actualización disponible',
+          message: 'Hay una nueva versión de meeting-AIsist: v' + u.version + ' (tienes v' + app.getVersion() + ').',
+          detail: ((u.notes ? u.notes + '\n\n' : '') + 'Se actualiza sola y se vuelve a abrir en unos segundos, sin instalador.'),
+          buttons: ['Actualizar ahora', 'Más tarde', 'Omitir esta versión'],
+          defaultId: 0,
+          cancelId: 1,
+        });
+        if (response === 2) writeUpdateState({ ...readUpdateState(), skipped: u.version });
+        if (response !== 0) return;
+      }
+      try {
+        await applyUpdate(u);
+        return;
+      } catch (e) {
+        console.log('[update] no se pudo actualizar en el lugar:', e.message);
+        if (!e.needsInstaller) writeUpdateState({ ...readUpdateState(), applying: { to: u.version, at: Date.now(), error: e.message } });
+        // fall through: offer the installer download
+      }
+    }
+
     const { response } = await dialog.showMessageBox({
       type: 'info',
       title: 'Actualización disponible',
@@ -415,6 +475,29 @@ async function runUpdateCheck(manual) {
   } finally {
     updateBusy = false;
   }
+}
+
+// After an update (in place or with the installer): say which version is now running.
+function announceUpdate() {
+  const st = readUpdateState();
+  const cur = app.getVersion();
+  const from = selfUpdate.updatedFrom() || st.lastRunVersion;
+  const next = { ...st, lastRunVersion: cur };
+  const notes = st.applying && st.applying.to === cur ? st.updateNotes : '';
+  if (st.applying && st.applying.to === cur) { delete next.applying; delete next.updateNotes; }
+  else if (st.applying && selfUpdate.updatedFrom() == null && !st.applying.error) {
+    console.log('[update] la actualización a v' + st.applying.to + ' no se aplicó; ver', updateLogFile());
+  }
+  writeUpdateState(next);
+  if (!from || updateCheck.compareVersions(cur, from) <= 0) return;
+  console.log('[update] actualizado de v' + from + ' a v' + cur);
+  dialog.showMessageBox({
+    type: 'info',
+    title: 'meeting-AIsist actualizado',
+    message: 'meeting-AIsist se actualizó a la versión v' + cur + '.',
+    detail: 'Versión anterior: v' + from + (notes ? '\n\nNovedades:\n' + notes : ''),
+    buttons: ['OK'],
+  }).catch(() => {});
 }
 const updateTrayMenu = updateTray;
 function createTray() {
@@ -485,10 +568,13 @@ app.whenReady().then(() => {
   registerShortcut('CommandOrControl+Shift+X', () => { if (win) win.webContents.send('shortcut', 'screenshot'); });
   createTray();
 
-  // Daily update check: shortly after start, then re-evaluated every hour
-  // (the app often stays open for days; isDue() keeps it to once per 24 h).
-  setTimeout(() => runUpdateCheck(false), 10000);
-  setInterval(() => runUpdateCheck(false), 60 * 60 * 1000);
+  // Say so if this launch is a freshly updated version.
+  announceUpdate();
+  // On launch: check right away and, if there is a newer release, update in
+  // place and reopen. Then re-evaluated every hour (the app often stays open
+  // for days; isDue() keeps that to once per 24 h, and it asks first).
+  setTimeout(() => runUpdateCheck('startup'), 1500);
+  setInterval(() => runUpdateCheck('auto'), 60 * 60 * 1000);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
