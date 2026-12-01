@@ -13,6 +13,7 @@ const exportDoc = require('./exportDoc');
 const assistantConf = require('./assistantConf');
 const sessionUpload = require('./sessionUpload');
 const desktopAuth = require('./desktopAuth');
+const updateCheck = require('./updateCheck');
 
 // --- minimal .env loader (no dependency) ---
 // Access keys come from Documents/ParakeetAI/claves.env (handed to each user
@@ -323,8 +324,57 @@ function updateTray() {
     { label: 'Paso del ratón (click-through)', type: 'checkbox', checked: clickThrough,
       accelerator: 'CommandOrControl+Shift+M', click: (item) => setClickThrough(item.checked) },
     { type: 'separator' },
+    { label: 'Buscar actualizaciones (v' + app.getVersion() + ')', click: () => runUpdateCheck(true) },
     { label: 'Salir', accelerator: 'CommandOrControl+Shift+Q', click: () => app.quit() },
   ]));
+}
+
+// --- update check: once a day against the GitHub repo (see updateCheck.js) ---
+// Repo overridable with UPDATE_REPO=owner/name in claves.env / .env.
+function updateStateFile() { return path.join(app.getPath('userData'), 'update-check.json'); }
+function readUpdateState() {
+  try { return JSON.parse(fs.readFileSync(updateStateFile(), 'utf8')) || {}; } catch (_) { return {}; }
+}
+function writeUpdateState(st) {
+  try { fs.writeFileSync(updateStateFile(), JSON.stringify(st, null, 2)); } catch (e) { console.log('[update]', e.message); }
+}
+let updateBusy = false;
+async function runUpdateCheck(manual) {
+  if (updateBusy) return;
+  // Dev runs (npm start) only check when asked from the tray.
+  if (!manual && !app.isPackaged) return;
+  updateBusy = true;
+  try {
+    const r = await updateCheck.check({
+      current: app.getVersion(),
+      state: readUpdateState(),
+      force: !!manual,
+      repo: process.env.UPDATE_REPO || updateCheck.DEFAULT_REPO,
+    });
+    if (r.checked) writeUpdateState(r.state);
+    if (r.checked) console.log('[update] actual', app.getVersion(), '| nueva:', r.update ? r.update.version : 'no');
+    if (!r.update) {
+      if (manual) await dialog.showMessageBox({ type: 'info', title: 'ParakeetAI', message: 'Tienes la última versión (v' + app.getVersion() + ').' });
+      return;
+    }
+    const u = r.update;
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      title: 'Actualización disponible',
+      message: 'Hay una nueva versión de ParakeetAI: v' + u.version + ' (tienes v' + app.getVersion() + ').',
+      detail: u.notes || undefined,
+      buttons: ['Descargar', 'Más tarde', 'Omitir esta versión'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) shell.openExternal(u.url);
+    if (response === 2) writeUpdateState({ ...readUpdateState(), skipped: u.version });
+  } catch (e) {
+    console.log('[update] error:', e.message);
+    if (manual) dialog.showMessageBox({ type: 'warning', title: 'ParakeetAI', message: 'No se pudo buscar actualizaciones.', detail: e.message });
+  } finally {
+    updateBusy = false;
+  }
 }
 const updateTrayMenu = updateTray;
 function createTray() {
@@ -394,6 +444,11 @@ app.whenReady().then(() => {
   registerShortcut('CommandOrControl+Shift+Q', () => app.quit());
   registerShortcut('CommandOrControl+Shift+X', () => { if (win) win.webContents.send('shortcut', 'screenshot'); });
   createTray();
+
+  // Daily update check: shortly after start, then re-evaluated every hour
+  // (the app often stays open for days; isDue() keeps it to once per 24 h).
+  setTimeout(() => runUpdateCheck(false), 10000);
+  setInterval(() => runUpdateCheck(false), 60 * 60 * 1000);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
