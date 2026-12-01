@@ -58,7 +58,12 @@ jobs:
         env:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
-          OUT="$(node build.js | tail -n 1)"
+          # The Electron download from GitHub sometimes answers HTTP 500: retry.
+          for i in 1 2 3; do
+            if OUT="$(set -o pipefail; node build.js | tail -n 1)"; then break; fi
+            if [ "$i" = 3 ]; then echo "ERROR: build falló 3 veces"; exit 1; fi
+            echo "build falló (intento $i), reintento en 20 s"; sleep 20
+          done
           APP="$OUT/meeting-AIsist.app"
           test -d "$APP"
           if [ -e "$APP/Contents/Resources/app/.env" ]; then echo "ERROR: .env dentro de la app"; exit 1; fi
