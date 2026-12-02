@@ -41,12 +41,25 @@ function pickAsset(assets, platform, arch) {
   return null;
 }
 
-// Lightweight in-place update package (package.json + src/ only), attached to
-// every release by CI. Windows only: the Mac .app is code-signed as a whole.
+// Lightweight in-place update packages (package.json + src/ only), attached
+// to every release by CI. Windows swaps resources/app (selfUpdate.js); Mac
+// keeps them outside the signed .app bundle (overlayUpdate.js).
 const APP_ZIP_NAME = 'meeting-AIsist-win-app.zip';
+const MAC_APP_ZIP_NAME = 'meeting-AIsist-mac-app.zip';
 function pickAppZip(assets, platform) {
-  if (platform !== 'win32') return null;
-  return (Array.isArray(assets) ? assets : []).find((a) => a && a.name === APP_ZIP_NAME) || null;
+  const name = platform === 'win32' ? APP_ZIP_NAME : platform === 'darwin' ? MAC_APP_ZIP_NAME : null;
+  if (!name) return null;
+  return (Array.isArray(assets) ? assets : []).find((a) => a && a.name === name) || null;
+}
+
+// Release body -> short plain-text list for a dialog (drops markdown noise
+// and the "Full Changelog" link GitHub appends).
+function cleanNotes(body) {
+  const lines = String(body || '').replace(/\r/g, '').split('\n')
+    .map((l) => l.replace(/^#+\s*/, '').replace(/^\s*[*-]\s+/, '• ').replace(/\*\*/g, '').trimEnd())
+    .filter((l) => l.trim() && !/^Full Changelog/i.test(l.trim()) && !/^<!--/.test(l.trim()));
+  const out = lines.join('\n').trim();
+  return out.length > 900 ? out.slice(0, 900).replace(/\n[^\n]*$/, '') + '\n…' : out;
 }
 
 async function getJson(fetchImpl, url) {
@@ -70,7 +83,7 @@ async function fetchLatest({ repo = DEFAULT_REPO, fetchImpl = fetch, platform = 
       version: parseVersion(rel.tag_name).join('.'),
       tag: rel.tag_name,
       url: (asset && asset.browser_download_url) || rel.html_url || `https://github.com/${repo}/releases/latest`,
-      notes: String(rel.body || '').trim().slice(0, 600),
+      notes: cleanNotes(rel.body),
     };
     if (zip && zip.browser_download_url) out.appZip = zip.browser_download_url;
     return out;
@@ -101,4 +114,4 @@ async function check({ current, state = {}, force = false, now = Date.now(), ...
   return { checked: true, update, state: next };
 }
 
-module.exports = { DEFAULT_REPO, DAY_MS, APP_ZIP_NAME, parseVersion, compareVersions, isDue, pickAsset, pickAppZip, fetchLatest, check };
+module.exports = { DEFAULT_REPO, DAY_MS, APP_ZIP_NAME, MAC_APP_ZIP_NAME, cleanNotes, parseVersion, compareVersions, isDue, pickAsset, pickAppZip, fetchLatest, check };

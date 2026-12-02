@@ -40,13 +40,13 @@ test('updatedFrom / psQuote', () => {
   assert.strictEqual(psQuote("a'b"), "'a''b'");
 });
 
-test('fetchLatest exposes the in-place update zip on Windows only', async () => {
+test('fetchLatest exposes the in-place update zip for the platform', async () => {
   const rel = { tag_name: 'v0.1.3', html_url: 'page', body: '', assets: [
     { name: 'meeting-AIsist-Setup.exe', browser_download_url: 'exe' },
     { name: 'meeting-AIsist-win-app.zip', browser_download_url: 'zip' },
   ] };
   const f = async () => ({ ok: true, status: 200, json: async () => rel });
   assert.strictEqual((await fetchLatest({ repo: 'o/r', fetchImpl: f, platform: 'win32', arch: 'x64' })).appZip, 'zip');
-  assert.strictEqual((await fetchLatest({ repo: 'o/r', fetchImpl: f, platform: 'darwin', arch: 'arm64' })).appZip, undefined);
+  assert.strictEqual((await fetchLatest({ repo: 'o/r', fetchImpl: f, platform: 'darwin', arch: 'arm64' })).appZip, undefined); // no mac zip in this release
   assert.strictEqual(pickAppZip(rel.assets, 'linux'), null);
 });

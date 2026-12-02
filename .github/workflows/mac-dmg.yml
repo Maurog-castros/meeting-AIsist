@@ -1,8 +1,11 @@
 # Release: on a tag push like v0.2.0 (or Run workflow with "tag" filled in),
 # builds meeting-AIsist-arm64.dmg / -x64.dmg (Mac), meeting-AIsist-Setup.exe
-# (Windows first install) and meeting-AIsist-win-app.zip (Windows in-place
-# update: the desktop app downloads it on launch, swaps resources/app and
-# reopens). All of them are attached to the GitHub Release, created if needed.
+# (Windows first install), meeting-AIsist-win-app.zip (Windows in-place
+# update: swaps resources/app) and meeting-AIsist-mac-app.zip (Mac in-place
+# update: package.json + src/ loaded from userData by src/boot.js, so the
+# signed .app is not touched and macOS does not ask again). The app shows the
+# release notes (built from the commit subjects since the previous tag) and
+# asks before updating. All files go to the GitHub Release, created if needed.
 # Bump "version" in package.json to match the tag before tagging.
 #
 # The repository is public, so the .dmg carries NO access keys: each user
@@ -46,8 +49,12 @@ jobs:
           mkdir stage
           cp mac/package.json mac/build.js stage/
           cp -R src stage/src
+          # The Mac package.json carries its own Electron version but the
+          # release version comes from the root package.json.
+          node -e "const f=require('fs');const p='stage/package.json';const j=JSON.parse(f.readFileSync(p));j.version=require('./package.json').version;j.main='src/boot.js';f.writeFileSync(p,JSON.stringify(j,null,2))"
           # Never ship keys or personal settings in a public download.
           rm -f stage/.env stage/asistente.conf stage/src/.env
+          echo "Versión: $(node -p "require('./stage/package.json').version")"
 
       - name: Instalar dependencias
         working-directory: stage
@@ -81,10 +88,25 @@ jobs:
           hdiutil create -volname "meeting-AIsist" -srcfolder dmg -ov -format UDZO "meeting-AIsist-${{ matrix.arch }}.dmg"
           ls -lh meeting-AIsist-*.dmg
 
+      # In-place update package (pure JS, same for both archs): built once.
+      - name: Crear paquete de actualización Mac
+        if: matrix.arch == 'arm64'
+        run: |
+          RES="$APP/Contents/Resources/app"
+          test -f "$RES/package.json" && test -f "$RES/src/main.js" && test -f "$RES/src/boot.js"
+          for f in .env claves.env asistente.conf; do if [ -e "$RES/$f" ]; then echo "ERROR: $f en el paquete"; exit 1; fi; done
+          V="$(node -p "require('$RES/package.json').version")"
+          TAG='${{ inputs.tag || github.ref_name }}'
+          case "$TAG" in v*) if [ "v$V" != "$TAG" ]; then echo "ERROR: package.json $V no coincide con $TAG"; exit 1; fi;; esac
+          (cd "$RES" && zip -qr -X "$GITHUB_WORKSPACE/meeting-AIsist-mac-app.zip" package.json src)
+          ls -lh meeting-AIsist-mac-app.zip
+
       - uses: actions/upload-artifact@v4
         with:
           name: meeting-AIsist-mac-${{ matrix.arch }}
-          path: meeting-AIsist-${{ matrix.arch }}.dmg
+          path: |
+            meeting-AIsist-${{ matrix.arch }}.dmg
+            meeting-AIsist-mac-app.zip
           retention-days: 30
           if-no-files-found: error
 
@@ -141,6 +163,12 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          path: repo
+
       - uses: actions/download-artifact@v4
         with:
           pattern: meeting-AIsist-*
@@ -149,11 +177,19 @@ jobs:
       - name: Subir instaladores al release
         run: |
           ls -lh meeting-AIsist-*
+          # Notes shown by the app before updating: commit subjects since the
+          # previous tag, without release/ci/chore noise.
+          PREV="$(git -C repo describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}$TAG"
+          git -C repo log "$RANGE" --no-merges --pretty='- %s' \
+            | grep -Ev '^- (chore|ci|test|docs|style)(\(|:)' > notes.md || true
+          [ -s notes.md ] || echo "- Mejoras y correcciones menores" > notes.md
+          cat notes.md
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "meeting-AIsist $TAG" --generate-notes
+            gh release create "$TAG" --verify-tag --title "meeting-AIsist $TAG" --notes-file notes.md
           fi
-          # The desktop app updates itself from meeting-AIsist-win-app.zip.
-          gh release upload "$TAG" meeting-AIsist-*.dmg meeting-AIsist-Setup.exe meeting-AIsist-win-app.zip --clobber
+          # The desktop app updates itself from the *-app.zip packages.
+          gh release upload "$TAG" meeting-AIsist-*.dmg meeting-AIsist-Setup.exe meeting-AIsist-win-app.zip meeting-AIsist-mac-app.zip --clobber
 
   publish:
     needs: release

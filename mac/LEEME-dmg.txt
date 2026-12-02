@@ -23,3 +23,8 @@ meeting-AIsist para Mac — instalación sin terminal
 Qué elegir: meeting-AIsist-arm64.dmg para Mac con chip Apple (M1, M2, M3, M4…),
 meeting-AIsist-x64.dmg para Mac con procesador Intel.
 (Menú  > Acerca de este Mac: "Chip Apple" o "Procesador Intel".)
+
+Actualizaciones: no hace falta volver a descargar el .dmg. Cuando hay una
+versión nueva, la app muestra las novedades y pregunta; si aceptas, descarga
+solo los archivos de la app (unos cientos de KB) y se reinicia. macOS no vuelve
+a pedir permiso en Privacidad y seguridad, porque la app instalada no cambia.

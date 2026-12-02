@@ -15,6 +15,12 @@ const sessionUpload = require('./sessionUpload');
 const desktopAuth = require('./desktopAuth');
 const updateCheck = require('./updateCheck');
 const selfUpdate = require('./selfUpdate');
+const overlayUpdate = require('./overlayUpdate');
+
+// Version of the code actually running. On Mac it can be a downloaded update
+// (see boot.js / overlayUpdate.js) newer than the .app bundle, whose version
+// is what APP_VERSION reports.
+const APP_VERSION = require('../package.json').version;
 
 const APP_NAME = 'meeting-AIsist';
 const LEGACY_APP_NAME = 'ParakeetAI';
@@ -365,7 +371,7 @@ function updateTray() {
     { label: 'Paso del ratón (click-through)', type: 'checkbox', checked: clickThrough,
       accelerator: 'CommandOrControl+Shift+M', click: (item) => setClickThrough(item.checked) },
     { type: 'separator' },
-    { label: 'Buscar actualizaciones (v' + app.getVersion() + ')', click: () => runUpdateCheck('manual') },
+    { label: 'Buscar actualizaciones (v' + APP_VERSION + ')', click: () => runUpdateCheck('manual') },
     { label: 'Salir', accelerator: 'CommandOrControl+Shift+Q', click: () => app.quit() },
   ]));
 }
@@ -379,23 +385,36 @@ function readUpdateState() {
 function writeUpdateState(st) {
   try { fs.writeFileSync(updateStateFile(), JSON.stringify(st, null, 2)); } catch (e) { console.log('[update]', e.message); }
 }
-// Packaged Windows build: updates replace resources\app in place (see selfUpdate.js).
-function canSelfUpdate() { return app.isPackaged && process.platform === 'win32'; }
+// Packaged builds update in place: Windows replaces resources\app
+// (selfUpdate.js); Mac downloads the code next to userData and boot.js loads
+// it (overlayUpdate.js), so the signed .app is never touched.
+function canSelfUpdate() { return app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin'); }
 function updateLogFile() { return path.join(app.getPath('userData'), 'update.log'); }
 const APPLY_RETRY_MS = 6 * 60 * 60 * 1000;
 
-// Downloads the update, starts the swap script and quits; the script reopens
-// the app once the files are replaced.
+// Downloads the update and restarts the app on the new version.
 async function applyUpdate(u) {
   writeUpdateState({
     ...readUpdateState(),
-    applying: { to: u.version, from: app.getVersion(), at: Date.now() },
+    applying: { to: u.version, from: APP_VERSION, at: Date.now() },
     updateNotes: u.notes || '',
   });
+  if (process.platform === 'darwin') {
+    await overlayUpdate.install({
+      url: u.appZip,
+      version: u.version,
+      baseDir: path.join(app.getPath('userData'), overlayUpdate.DIR_NAME),
+    });
+    console.log('[update] v' + u.version + ' descargada: la app se reinicia');
+    app.relaunch({ args: process.argv.slice(1).filter((a) => !String(a).startsWith('--updated-from=')).concat('--updated-from=' + APP_VERSION) });
+    app.quit();
+    setTimeout(() => app.exit(0), 4000);
+    return;
+  }
   await selfUpdate.prepare({
     url: u.appZip,
     version: u.version,
-    fromVersion: app.getVersion(),
+    fromVersion: APP_VERSION,
     appDir: app.getAppPath(),
     exePath: process.execPath,
     logFile: updateLogFile(),
@@ -405,9 +424,15 @@ async function applyUpdate(u) {
   setTimeout(() => app.exit(0), 4000); // in case something keeps the app alive
 }
 
+// Dialog text: what changed first, then what will happen.
+function updateDetail(u, tail) {
+  const notes = u.notes ? 'Novedades:\n' + u.notes + '\n\n' : '';
+  return notes + tail;
+}
+
 let updateBusy = false;
-// mode: 'startup' (on launch: applies right away, no questions),
-//       'auto' (hourly, once a day: asks), 'manual' (tray: asks, always checks).
+// mode: 'startup' (on launch, always checks), 'auto' (hourly, once a day),
+//       'manual' (tray, always checks). All of them show what changed and ask.
 async function runUpdateCheck(mode) {
   if (updateBusy) return;
   const manual = mode === 'manual';
@@ -417,37 +442,37 @@ async function runUpdateCheck(mode) {
   updateBusy = true;
   try {
     const r = await updateCheck.check({
-      current: app.getVersion(),
+      current: APP_VERSION,
       state: readUpdateState(),
       force: manual || startup,
       repo: process.env.UPDATE_REPO || updateCheck.DEFAULT_REPO,
     });
     if (r.checked) writeUpdateState({ ...readUpdateState(), lastCheck: r.state.lastCheck });
-    if (r.checked) console.log('[update] actual', app.getVersion(), '| nueva:', r.update ? r.update.version : 'no');
+    if (r.checked) console.log('[update] actual', APP_VERSION, '| nueva:', r.update ? r.update.version : 'no');
     if (!r.update) {
-      if (manual) await dialog.showMessageBox({ type: 'info', title: 'meeting-AIsist', message: 'Tienes la última versión (v' + app.getVersion() + ').' });
+      if (manual) await dialog.showMessageBox({ type: 'info', title: 'meeting-AIsist', message: 'Tienes la última versión (v' + APP_VERSION + ').' });
       return;
     }
     const u = r.update;
+    // "Omitir esta versión" also silences the check on launch (only the tray asks again).
+    if (startup && readUpdateState().skipped === u.version) return;
 
     // In-place update. A recent failed attempt at this same version is not
     // retried automatically (avoids a restart loop); the tray can still force it.
     const st = readUpdateState();
     const failedRecently = st.applying && st.applying.to === u.version && Date.now() - st.applying.at < APPLY_RETRY_MS;
     if (u.appZip && canSelfUpdate() && (!failedRecently || manual)) {
-      if (!startup) {
-        const { response } = await dialog.showMessageBox({
-          type: 'info',
-          title: 'Actualización disponible',
-          message: 'Hay una nueva versión de meeting-AIsist: v' + u.version + ' (tienes v' + app.getVersion() + ').',
-          detail: ((u.notes ? u.notes + '\n\n' : '') + 'Se actualiza sola y se vuelve a abrir en unos segundos, sin instalador.'),
-          buttons: ['Actualizar ahora', 'Más tarde', 'Omitir esta versión'],
-          defaultId: 0,
-          cancelId: 1,
-        });
-        if (response === 2) writeUpdateState({ ...readUpdateState(), skipped: u.version });
-        if (response !== 0) return;
-      }
+      const { response } = await dialog.showMessageBox({
+        type: 'info',
+        title: 'Actualización disponible',
+        message: 'Hay una nueva versión de meeting-AIsist: v' + u.version + ' (tienes v' + APP_VERSION + ').',
+        detail: updateDetail(u, 'Se actualiza sola en unos segundos, sin instalador ni permisos nuevos, y se vuelve a abrir.'),
+        buttons: ['Actualizar ahora', 'Más tarde', 'Omitir esta versión'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 2) writeUpdateState({ ...readUpdateState(), skipped: u.version });
+      if (response !== 0) return;
       try {
         await applyUpdate(u);
         return;
@@ -461,8 +486,8 @@ async function runUpdateCheck(mode) {
     const { response } = await dialog.showMessageBox({
       type: 'info',
       title: 'Actualización disponible',
-      message: 'Hay una nueva versión de meeting-AIsist: v' + u.version + ' (tienes v' + app.getVersion() + ').',
-      detail: u.notes || undefined,
+      message: 'Hay una nueva versión de meeting-AIsist: v' + u.version + ' (tienes v' + APP_VERSION + ').',
+      detail: updateDetail(u, 'Esta versión necesita el instalador completo.'),
       buttons: ['Descargar', 'Más tarde', 'Omitir esta versión'],
       defaultId: 0,
       cancelId: 1,
@@ -480,7 +505,7 @@ async function runUpdateCheck(mode) {
 // After an update (in place or with the installer): say which version is now running.
 function announceUpdate() {
   const st = readUpdateState();
-  const cur = app.getVersion();
+  const cur = APP_VERSION;
   const from = selfUpdate.updatedFrom() || st.lastRunVersion;
   const next = { ...st, lastRunVersion: cur };
   const notes = st.applying && st.applying.to === cur ? st.updateNotes : '';
@@ -570,9 +595,9 @@ app.whenReady().then(() => {
 
   // Say so if this launch is a freshly updated version.
   announceUpdate();
-  // On launch: check right away and, if there is a newer release, update in
-  // place and reopen. Then re-evaluated every hour (the app often stays open
-  // for days; isDue() keeps that to once per 24 h, and it asks first).
+  // On launch: check right away and, if there is a newer release, show what
+  // changed and offer to update in place. Then re-evaluated every hour (the
+  // app often stays open for days; isDue() keeps that to once per 24 h).
   setTimeout(() => runUpdateCheck('startup'), 1500);
   setInterval(() => runUpdateCheck('auto'), 60 * 60 * 1000);
 
@@ -815,7 +840,7 @@ ipcMain.handle('save-transcript-log', (_e, session) => {
 // filed under the license owner's email and the session start time.
 ipcMain.handle('upload-session', async (_e, dir) => {
   const license = context.license || sessionUpload.normalizeLicense(process.env.ASISTENTE_LICENCIA);
-  const r = await sessionUpload.uploadSession(dir, { license, mode: context.mode, version: app.getVersion() });
+  const r = await sessionUpload.uploadSession(dir, { license, mode: context.mode, version: APP_VERSION });
   if (!r.ok && !r.skipped) console.log('[upload]', r.error);
   return r;
 });
