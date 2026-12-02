@@ -37,7 +37,7 @@
   .move { color:var(--dim); font-size:15px; padding:0 4px; }
   .timer { font-size:12.5px; color:var(--mut); font-variant-numeric:tabular-nums; white-space:nowrap; padding:0 4px; }
   .timer.live { color:var(--fg); }
-  button.exit { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:700; padding:5px 12px; }
+  button.exit { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:700; padding:0; width:32px; min-width:32px; height:28px; font-size:14px; line-height:1; flex:0 0 auto; }
   button.exit:hover { background:#f06a6a; border-color:#f06a6a; }
 
   /* --- buttons --- */
@@ -402,7 +402,7 @@
       <button id="captureToggle" class="icon capture-toggle" title="Oculto en capturas de pantalla. Clic para mostrarlo" aria-label="Mostrar en capturas de pantalla" aria-pressed="false">📷</button>
       <button id="clickthru" class="icon" title="Paso del ratón: los clics atraviesan la ventana (Ctrl+Shift+M)" aria-label="Paso del ratón" aria-pressed="false">🖱</button>
       <button id="minimize" class="icon" title="Ocultar (Ctrl+Shift+Space para volver)" aria-label="Ocultar">—</button>
-      <button id="close" class="exit" title="Cerrar asistente (Ctrl+Shift+Q)">Salir</button>
+      <button id="close" class="exit" title="Cerrar asistente (Ctrl+Shift+Q)" aria-label="Salir">✕</button>
     </div>
     <div id="ctBanner">Paso del ratón activo: la ventana no recibe clics. Pulsa <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> para desactivarlo o usa el icono de la bandeja.</div>
     <div id="strip">

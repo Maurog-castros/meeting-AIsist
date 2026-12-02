@@ -532,23 +532,11 @@ function createTray() {
     updateTray();
   } catch (e) { console.log('[tray] error', e.message); }
 }
-// Hide on purpose and say where it went (once per session; Windows 11 tucks
-// new tray icons behind the ^ overflow arrow).
-let hideTipShown = false;
+// Hide silently (no tray balloon); the tray dot and Ctrl+Shift+Space bring it back.
 function hideWindow() {
   if (!win) return;
   win.hide();
   updateTray();
-  if (!hideTipShown && tray && process.platform === 'win32') {
-    hideTipShown = true;
-    try {
-      tray.displayBalloon({
-        title: 'meeting-AIsist sigue activo',
-        content: stateText() + '. Vuelve con Ctrl+Shift+Space o con el punto de la bandeja (flecha ^ junto al reloj).',
-        noSound: true,
-      });
-    } catch (_) {}
-  }
 }
 
 // System-audio loopback: when the renderer calls getDisplayMedia, grant a screen
