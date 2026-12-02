@@ -15,8 +15,8 @@ const RESPONSE_TONES = ['simple', 'professional', 'technical', 'friendly'];
 const DEFAULT_RESPONSE_TONE = 'simple';
 // Length presets shown in Configuración (they just set responseChars).
 const LENGTH_PRESETS = { short: 320, balanced: 600, detailed: 1100 };
-const MAX_RESPONSE_INSTRUCTIONS = 4000;
-const MAX_MEETING_CONTEXT = 4000;
+const MAX_RESPONSE_INSTRUCTIONS = 6000;
+const MAX_MEETING_CONTEXT = 6000;
 
 // 'interview' (job interview copilot) | 'meeting' (any conversation: work
 // meetings, friends; live notes + summary + memory of previous talks) |

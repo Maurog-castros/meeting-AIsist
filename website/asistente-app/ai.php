@@ -44,7 +44,7 @@ function clean_prefs(array $in, ?array $base = null): array
     if (array_key_exists('auto_answer', $in)) $p['auto_answer'] = (bool) $in['auto_answer'];
     if (array_key_exists('save_transcript', $in)) $p['save_transcript'] = (bool) $in['save_transcript'];
     if (isset($in['model'])) $p['model'] = mb_substr(preg_replace('/[^\w.:\/@+-]/', '', (string) $in['model']), 0, 80);
-    if (isset($in['instructions'])) $p['instructions'] = mb_substr(trim((string) $in['instructions']), 0, 2000);
+    if (isset($in['instructions'])) $p['instructions'] = mb_substr(trim((string) $in['instructions']), 0, 6000);
     if (isset($in['user_name'])) $p['user_name'] = mb_substr(trim((string) preg_replace('/[\s<>"=]+/u', ' ', (string) $in['user_name'])), 0, 80);
     if (isset($in['opacity'])) $p['opacity'] = max(0.4, min(1.0, round((float) $in['opacity'], 2)));
     if (isset($in['documents']) && is_array($in['documents'])) {

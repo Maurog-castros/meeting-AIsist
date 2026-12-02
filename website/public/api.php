@@ -71,7 +71,7 @@ switch ($action) {
             $uid, $kind, mb_substr($company, 0, 120),
             mb_substr(trim((string) ($in['role'] ?? '')), 0, 160) ?: null,
             $lang,
-            mb_substr(trim((string) ($in['notes'] ?? '')), 0, 4000) ?: null,
+            mb_substr(trim((string) ($in['notes'] ?? '')), 0, 6000) ?: null,
             $resume,
             $ctx['is_free'] ? 1 : 0,
         ]);
@@ -253,7 +253,7 @@ switch ($action) {
             ->execute([
                 $kind, mb_substr($company, 0, 120),
                 mb_substr(trim((string) ($in['role'] ?? $s['role'])), 0, 160) ?: null,
-                mb_substr(trim((string) ($in['notes'] ?? $s['notes'])), 0, 4000) ?: null,
+                mb_substr(trim((string) ($in['notes'] ?? $s['notes'])), 0, 6000) ?: null,
                 $resume, $lang, json_encode($p), $s['id'],
             ]);
         out(['ok' => true, 'prefs' => $p]);

@@ -36,7 +36,7 @@ test('normaliza formato e instrucciones del usuario', () => {
   assert.equal(normalizeResponseFormat('script'), 'script');
   assert.equal(normalizeResponseFormat('formato-inventado'), 'bullets');
   assert.equal(normalizeResponseInstructions('  Responde con ejemplos  '), 'Responde con ejemplos');
-  assert.equal(normalizeResponseInstructions('x'.repeat(4200)).length, 4000);
+  assert.equal(normalizeResponseInstructions('x'.repeat(6200)).length, 6000);
 });
 
 test('el prompt respeta bullets o texto continuo', () => {

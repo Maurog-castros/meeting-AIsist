@@ -106,7 +106,7 @@ function meeting_context_block(array $s, array $docs, string $memory): string
     $about = trim((string) $s['company']) . (trim((string) ($s['notes'] ?? '')) !== '' ? "\n" . trim((string) $s['notes']) : '');
     $out = [
         $isClass ? '=== CONTEXTO DE LA CLASE (curso, materia, profesor) ===' : '=== CONTEXTO DE LA CONVERSACIÓN ===',
-        mb_substr($about, 0, 4000) ?: '(no proporcionado)',
+        mb_substr($about, 0, 6000) ?: '(no proporcionado)',
         '',
         $isClass ? '=== MATERIAL DE LA CLASE ===' : '=== DOCUMENTOS DE REFERENCIA ===',
     ];
@@ -264,7 +264,7 @@ function build_summary_messages(array $s, string $memory, string $transcript): a
         '',
         '=== CONTEXTO DE LA CONVERSACIÓN ===',
     ];
-    array_push($rules, mb_substr($about, 0, 4000) ?: '(no proporcionado)', '', $memory !== '' ? $memory : "=== MEMORIA ===\n(sin conversaciones anteriores)");
+    array_push($rules, mb_substr($about, 0, 6000) ?: '(no proporcionado)', '', $memory !== '' ? $memory : "=== MEMORIA ===\n(sin conversaciones anteriores)");
     if (mb_strlen($transcript) > SUMMARY_TRANSCRIPT_CHARS) {
         $transcript = "[…]\n" . mb_substr($transcript, -SUMMARY_TRANSCRIPT_CHARS);
     }

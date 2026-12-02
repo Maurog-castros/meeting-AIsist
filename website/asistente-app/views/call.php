@@ -314,7 +314,7 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
           <input class="f-input" id="f-user-name" name="user_name" maxlength="80" placeholder="<?= h($boot['user']['name'] ?: 'Ej: Ana Pérez') ?>">
         </div>
         <label class="f-label" for="f-notes" data-kind-label="notes">Descripción del cargo / contexto</label>
-        <textarea class="f-input" id="f-notes" name="notes" rows="4" maxlength="4000"></textarea>
+        <textarea class="f-input" id="f-notes" name="notes" rows="4" maxlength="6000"></textarea>
         <div class="f-sec">Contexto</div>
         <div class="f-row">
           <div data-kind-only="interview regular mock">
@@ -364,7 +364,7 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
           <span class="opt-ico"><?= icon('sparkles', 18) ?></span>
           <div class="opt-txt"><b>Instrucciones para la IA</b><em>Indicaciones adicionales</em></div>
           <button type="button" class="sel-btn" id="instr-toggle"><?= icon('plus', 15) ?>Agregar</button>
-          <textarea class="f-input instr" name="instructions" rows="3" maxlength="2000" placeholder="Ej: responde con ejemplos de mi experiencia en AWS y menciona métricas del CV." hidden></textarea>
+          <textarea class="f-input instr" name="instructions" rows="3" maxlength="6000" placeholder="Ej: responde con ejemplos de mi experiencia en AWS y menciona métricas del CV." hidden></textarea>
         </div>
         <div class="f-sec">Extra</div>
         <label class="opt-row">

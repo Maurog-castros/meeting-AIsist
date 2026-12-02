@@ -39,7 +39,7 @@ $blocked = $ctx['left'] !== null && $ctx['left'] <= 0;
         </select>
       </label>
     </div>
-    <label class="field"><span data-kind-label="notes">Contexto adicional</span><textarea name="notes" rows="3" maxlength="4000" placeholder="Descripción del cargo, puntos a destacar…"></textarea></label>
+    <label class="field"><span data-kind-label="notes">Contexto adicional</span><textarea name="notes" rows="3" maxlength="6000" placeholder="Descripción del cargo, puntos a destacar…"></textarea></label>
     <div class="modal-foot">
       <button type="button" class="btn" data-close>Cancelar</button>
       <button type="submit" class="btn btn-green" <?= $blocked ? 'disabled' : '' ?>>Crear sesión</button>
