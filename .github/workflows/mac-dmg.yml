@@ -29,15 +29,10 @@ permissions:
 
 jobs:
   dmg:
-    name: dmg (${{ matrix.arch }})
-    runs-on: macos-latest # Apple Silicon; builds both archs
-    strategy:
-      fail-fast: false
-      # One macOS runner at a time: with both in parallel the second job is
-      # often never acquired ("not acquired by Runner ... after multiple attempts").
-      max-parallel: 1
-      matrix:
-        arch: [arm64, x64]
+    name: dmg (arm64 + x64)
+    # A single Apple Silicon runner builds both archs (TARGET_ARCH): a second
+    # parallel or queued macOS job was repeatedly never acquired by a runner.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,37 +58,33 @@ jobs:
         working-directory: stage
         run: npm install --no-audit --no-fund
 
-      - name: Construir y firmar meeting-AIsist.app
-        working-directory: stage
-        env:
-          TARGET_ARCH: ${{ matrix.arch }}
+      - name: Construir, firmar y empaquetar (.dmg por arquitectura)
         run: |
-          # The Electron download from GitHub sometimes answers HTTP 500: retry.
-          for i in 1 2 3; do
-            if OUT="$(set -o pipefail; node build.js | tail -n 1)"; then break; fi
-            if [ "$i" = 3 ]; then echo "ERROR: build falló 3 veces"; exit 1; fi
-            echo "build falló (intento $i), reintento en 20 s"; sleep 20
-          done
-          APP="$OUT/meeting-AIsist.app"
-          test -d "$APP"
-          if [ -e "$APP/Contents/Resources/app/.env" ]; then echo "ERROR: .env dentro de la app"; exit 1; fi
-          # Ad-hoc signature: required on Apple Silicon after Info.plist changes.
-          codesign --force --deep --sign - "$APP"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          echo "APP=$APP" >> "$GITHUB_ENV"
+          for ARCH in arm64 x64; do
+            # The Electron download from GitHub sometimes answers HTTP 500: retry.
+            for i in 1 2 3; do
+              if OUT="$(set -o pipefail; cd stage && TARGET_ARCH=$ARCH node build.js | tail -n 1)"; then break; fi
+              if [ "$i" = 3 ]; then echo "ERROR: build $ARCH falló 3 veces"; exit 1; fi
+              echo "build $ARCH falló (intento $i), reintento en 20 s"; sleep 20
+            done
+            APP="$OUT/meeting-AIsist.app"
+            test -d "$APP"
+            if [ -e "$APP/Contents/Resources/app/.env" ]; then echo "ERROR: .env dentro de la app"; exit 1; fi
+            # Ad-hoc signature: required on Apple Silicon after Info.plist changes.
+            codesign --force --deep --sign - "$APP"
+            codesign --verify --deep --strict --verbose=2 "$APP"
 
-      - name: Crear .dmg
-        run: |
-          mkdir dmg
-          ditto "$APP" dmg/meeting-AIsist.app
-          ln -s /Applications dmg/Aplicaciones
-          cp mac/LEEME-dmg.txt "dmg/Léeme.txt"
-          hdiutil create -volname "meeting-AIsist" -srcfolder dmg -ov -format UDZO "meeting-AIsist-${{ matrix.arch }}.dmg"
+            rm -rf dmg && mkdir dmg
+            ditto "$APP" dmg/meeting-AIsist.app
+            ln -s /Applications dmg/Aplicaciones
+            cp mac/LEEME-dmg.txt "dmg/Léeme.txt"
+            hdiutil create -volname "meeting-AIsist" -srcfolder dmg -ov -format UDZO "meeting-AIsist-$ARCH.dmg"
+            if [ "$ARCH" = arm64 ]; then echo "APP=$APP" >> "$GITHUB_ENV"; fi
+          done
           ls -lh meeting-AIsist-*.dmg
 
-      # In-place update package (pure JS, same for both archs): built once.
+      # In-place update package (pure JS, same for both archs).
       - name: Crear paquete de actualización Mac
-        if: matrix.arch == 'arm64'
         run: |
           RES="$APP/Contents/Resources/app"
           test -f "$RES/package.json" && test -f "$RES/src/main.js" && test -f "$RES/src/boot.js"
@@ -106,9 +97,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: meeting-AIsist-mac-${{ matrix.arch }}
+          name: meeting-AIsist-mac
           path: |
-            meeting-AIsist-${{ matrix.arch }}.dmg
+            meeting-AIsist-arm64.dmg
+            meeting-AIsist-x64.dmg
             meeting-AIsist-mac-app.zip
           retention-days: 30
           if-no-files-found: error
