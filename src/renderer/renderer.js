@@ -1514,17 +1514,32 @@ window.api.onClickThroughChanged(applyClickThroughUi);
 
 // --- window drag (replaces -webkit-app-region: drag, see main.js drag-start) ---
 // Toolbar and practice header move the window; their controls keep working.
-const DRAG_HANDLES = '#toolbar, .practice-head';
+// Panel headers (settings, memory, history) also move it, since those panels
+// cover the toolbar. The outer few pixels of any edge resize the window.
+const DRAG_HANDLES = '#toolbar, .practice-head, .ctx-head';
 const DRAG_SKIP = 'button, select, input, textarea, summary, a, label, [contenteditable]';
+const RESIZE_EDGE = 6; // px
 let dragPointer = null;
+function resizeEdgeAt(x, y) {
+  const v = y < RESIZE_EDGE ? 'n' : y >= window.innerHeight - RESIZE_EDGE ? 's' : '';
+  const h = x < RESIZE_EDGE ? 'w' : x >= window.innerWidth - RESIZE_EDGE ? 'e' : '';
+  return v + h;
+}
+const RESIZE_CURSOR = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize' };
+document.addEventListener('pointermove', (ev) => {
+  if (dragPointer) return;
+  const edge = resizeEdgeAt(ev.clientX, ev.clientY);
+  document.documentElement.style.cursor = edge ? RESIZE_CURSOR[edge] : '';
+});
 document.addEventListener('pointerdown', (ev) => {
   if (ev.button !== 0 || clickThrough) return;
-  const handle = ev.target.closest(DRAG_HANDLES);
-  if (!handle || ev.target.closest(DRAG_SKIP)) return;
+  const edge = resizeEdgeAt(ev.clientX, ev.clientY);
+  const handle = edge ? document.documentElement : ev.target.closest(DRAG_HANDLES);
+  if (!handle || (!edge && ev.target.closest(DRAG_SKIP))) return;
   ev.preventDefault();
   dragPointer = { id: ev.pointerId, handle };
   handle.setPointerCapture(ev.pointerId);
-  window.api.dragStart();
+  window.api.dragStart(edge);
 });
 document.addEventListener('pointermove', (ev) => {
   if (dragPointer && ev.pointerId === dragPointer.id) window.api.dragMove();

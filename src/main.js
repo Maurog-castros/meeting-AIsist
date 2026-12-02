@@ -1139,16 +1139,32 @@ ipcMain.handle('reset-log-dir', () => {
 // loop (WM_SYSCOMMAND/SC_MOVE) can draw a drag outline / flash a white frame
 // that screen-share captures even with content protection on; moving with
 // setBounds never enters that loop, so nothing leaks while hidden.
+// The same path resizes: `edge` ('n','s','e','w','ne','nw','se','sw') comes from
+// the renderer's edge hit-test, since a transparent frameless window has no
+// reliable native resize border on Windows and overlay panels cover the page.
 let dragState = null;
-ipcMain.on('drag-start', () => {
+ipcMain.on('drag-start', (_e, edge) => {
   if (!win) return;
   const c = screen.getCursorScreenPoint();
   const b = win.getBounds();
-  dragState = { dx: c.x - b.x, dy: c.y - b.y, width: b.width, height: b.height };
+  const e = typeof edge === 'string' && /^(n|s|e|w|ne|nw|se|sw)$/.test(edge) ? edge : '';
+  dragState = { dx: c.x - b.x, dy: c.y - b.y, width: b.width, height: b.height, edge: e, start: c, bounds: b };
 });
 ipcMain.on('drag-move', () => {
   if (!win || !dragState) return;
   const c = screen.getCursorScreenPoint();
+  if (dragState.edge) {
+    const { edge, start, bounds: b } = dragState;
+    const [minW, minH] = win.getMinimumSize();
+    const ddx = c.x - start.x, ddy = c.y - start.y;
+    let { x, y, width, height } = b;
+    if (edge.includes('e')) width = Math.max(minW, b.width + ddx);
+    if (edge.includes('s')) height = Math.max(minH, b.height + ddy);
+    if (edge.includes('w')) { width = Math.max(minW, b.width - ddx); x = b.x + b.width - width; }
+    if (edge.includes('n')) { height = Math.max(minH, b.height - ddy); y = b.y + b.height - height; }
+    win.setBounds({ x, y, width, height }, false);
+    return;
+  }
   // setBounds with the fixed size: setPosition alone can grow the window across mixed-DPI monitors.
   win.setBounds({ x: c.x - dragState.dx, y: c.y - dragState.dy, width: dragState.width, height: dragState.height }, false);
 });

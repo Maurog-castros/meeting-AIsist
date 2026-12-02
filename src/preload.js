@@ -41,7 +41,7 @@ contextBridge.exposeInMainWorld('api', {
   pickLogDir: () => ipcRenderer.invoke('pick-log-dir'),
   resetLogDir: () => ipcRenderer.invoke('reset-log-dir'),
   setPracticeMode: (on) => ipcRenderer.send('set-practice-mode', on),
-  dragStart: () => ipcRenderer.send('drag-start'),
+  dragStart: (edge) => ipcRenderer.send('drag-start', edge || ''),
   dragMove: () => ipcRenderer.send('drag-move'),
   dragEnd: () => ipcRenderer.send('drag-end'),
   setLayout: (mode, compactHeight) => ipcRenderer.send('set-layout', mode, compactHeight),
