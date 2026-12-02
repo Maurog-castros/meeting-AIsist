@@ -48,23 +48,36 @@ def is_temporary(name):
     return name.startswith(".meeting-AIsist-") and name.endswith(".part")
 
 
+def listing(ftp):
+    """-> {name: size} of the directory, hidden files included."""
+    out = {}
+    try:
+        for name, facts in ftp.mlsd(facts=["size", "type"]):
+            if facts.get("type") == "file":
+                out[name] = int(facts.get("size") or 0)
+        return out
+    except error_perm:
+        pass
+    for name in ftp.nlst():
+        out[name.rsplit("/", 1)[-1]] = 0
+    return out
+
+
 def remove_stale(ftp):
     """Deletes .part files left by earlier failed runs: a dropped connection
     cannot clean up after itself, and they eat the hosting disk quota."""
-    try:
-        names = ftp.nlst("-a")
-    except error_perm:
-        names = ftp.nlst()
+    files = listing(ftp)
+    mine = {n: s for n, s in files.items() if n in INSTALLERS or is_temporary(n)}
+    print("En el hosting: " + ", ".join(f"{n} {s // 1048576} MB" for n, s in sorted(mine.items())))
     removed = 0
-    for name in names:
+    for name in files:
         if is_temporary(name):
             try:
-                ftp.delete(name.rsplit("/", 1)[-1])
+                ftp.delete(name)
                 removed += 1
             except Exception:
                 print("No se pudo eliminar un temporal anterior", file=sys.stderr)
-    if removed:
-        print(f"Temporales anteriores eliminados: {removed}")
+    print(f"Temporales anteriores eliminados: {removed}")
 
 
 def upload(file, size):
@@ -76,6 +89,14 @@ def upload(file, size):
         ftp = None
         try:
             ftp = connect()
+            if attempt > 1:
+                # Likely out of disk quota: drop the old copy of this file
+                # (it is briefly unavailable) to make room for the new one.
+                try:
+                    ftp.delete(file.name)
+                    print(f"{file.name}: versión anterior eliminada para liberar espacio")
+                except Exception:
+                    pass
             with file.open("rb") as source:
                 ftp.storbinary(f"STOR {temporary}", source, blocksize=256 * 1024)
             if ftp.size(temporary) != size:
@@ -124,20 +145,19 @@ def publish(directory):
     finally:
         close(ftp)
 
-    pending = {}
-    try:
-        for file in files:
-            pending[file.name] = upload(file, sizes[file.name])
-        # All uploaded: swap them in together, so downloads never mix versions.
-        ftp = connect()
+    # Each file replaces the public one as soon as it is uploaded, so the
+    # hosting never holds more than one extra copy (disk quota).
+    for file in files:
+        temporary = upload(file, sizes[file.name])
         try:
-            for name in INSTALLERS:
-                ftp.rename(pending[name], name)
-                del pending[name]
-        finally:
-            close(ftp)
-    finally:
-        cleanup(list(pending.values()))
+            ftp = connect()
+            try:
+                ftp.rename(temporary, file.name)
+            finally:
+                close(ftp)
+        except Exception:
+            cleanup([temporary])
+            raise
 
     for name, size in sizes.items():
         verify_public(name, size)
