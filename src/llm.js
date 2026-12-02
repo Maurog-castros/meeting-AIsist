@@ -151,10 +151,15 @@ function normalizeSttLang(value) {
 function cfg() {
   const baseUrl = (process.env.IAMIKO_BASE_URL || 'https://ia.iamiko.cl/vscode/v1').replace(/\/+$/, '');
   const token = process.env.IAMIKO_TOKEN || '';
+  const openaiKey = process.env.OPENAI_API_KEY || '';
   return {
     baseUrl,
     token,
-    hasKey: !!token,
+    hasKey: !!(token || openaiKey),
+    // Backup chat provider: used when the iamiko gateway fails or has no token.
+    openaiKey,
+    openaiBaseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
+    openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
     chatModel: process.env.CHAT_MODEL || 'auto-vscode',
     sttLang: normalizeSttLang(process.env.STT_LANG),
     // Realtime STT: Deepgram-compatible WebSocket on the iamiko voice gateway.
@@ -169,9 +174,94 @@ function headers(extra) {
   return Object.assign({ 'X-Iamiko-Token': c.token }, extra || {});
 }
 
+// --- chat providers with failover ---
+// Order: iamiko gateway, then OpenAI when OPENAI_API_KEY is set. A provider that
+// fails hard (network, timeout, 5xx, 401/403/429) goes to the back of the line
+// for a while, so a live session doesn't pay its timeout on every call.
+const PROVIDER_COOLDOWN_MS = 120000;
+const providerDownUntil = {};
+let lastProvider = '';
+
+function chatProviders() {
+  const c = cfg();
+  const list = [];
+  if (c.token) {
+    list.push({ name: 'iamiko', baseUrl: c.baseUrl, auth: { 'X-Iamiko-Token': c.token },
+      model: c.chatModel, visionModel: process.env.VISION_MODEL || c.chatModel });
+  }
+  if (c.openaiKey) {
+    list.push({ name: 'openai', baseUrl: c.openaiBaseUrl, auth: { Authorization: 'Bearer ' + c.openaiKey },
+      model: c.openaiModel, visionModel: process.env.OPENAI_VISION_MODEL || c.openaiModel });
+  }
+  const now = Date.now();
+  const up = list.filter((p) => !(providerDownUntil[p.name] > now));
+  return up.concat(list.filter((p) => providerDownUntil[p.name] > now));
+}
+
+// Same request body, adapted to the provider: its model, and OpenAI's
+// max_completion_tokens (reasoning models also reject a custom temperature).
+function chatBodyFor(provider, body, vision) {
+  const out = Object.assign({}, body, { model: vision ? provider.visionModel : provider.model });
+  if (provider.name === 'openai') {
+    if (out.max_tokens != null) { out.max_completion_tokens = out.max_tokens; delete out.max_tokens; }
+    if (/^(o\d|gpt-5)/.test(out.model)) delete out.temperature;
+  }
+  return out;
+}
+
+function isHardFailure(err) {
+  return !err.status || err.status >= 500 || err.status === 401 || err.status === 403 || err.status === 429;
+}
+
+// POST /chat/completions, trying each provider until one answers (status ok).
+// opts: { signal, timeoutMs, timeoutMessage(model), vision, label }.
+// Returns the fetch Response; a stream that breaks midway is not retried.
+async function chatRequest(body, opts) {
+  const o = opts || {};
+  const providers = chatProviders();
+  if (!providers.length) throw new Error('token missing');
+  let lastErr = null;
+  for (const p of providers) {
+    const reqBody = chatBodyFor(p, body, o.vision);
+    const timeout = o.timeoutMs ? AbortSignal.timeout(o.timeoutMs) : null;
+    const signal = o.signal && timeout ? AbortSignal.any([o.signal, timeout]) : (o.signal || timeout || undefined);
+    try {
+      const r = await fetch(`${p.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, p.auth),
+        body: JSON.stringify(reqBody),
+        signal,
+      });
+      if (!r.ok) {
+        const err = new Error(`${o.label || 'chat'} (${p.name}) -> ${r.status}: ${(await r.text()).slice(0, 200)}`);
+        err.status = r.status;
+        throw err;
+      }
+      delete providerDownUntil[p.name];
+      if (lastProvider && lastProvider !== p.name) console.warn('[llm] proveedor de chat:', p.name);
+      lastProvider = p.name;
+      return r;
+    } catch (err) {
+      if (o.signal && o.signal.aborted) throw err; // cancelled by the caller
+      let e = err;
+      if (timeout && timeout.aborted) {
+        e = new Error(o.timeoutMessage ? o.timeoutMessage(reqBody.model) : `${p.name}: sin respuesta en ${Math.round(o.timeoutMs / 1000)} s`);
+      }
+      if (isHardFailure(e)) providerDownUntil[p.name] = Date.now() + PROVIDER_COOLDOWN_MS;
+      console.warn('[llm]', p.name, 'falló:', e.message);
+      lastErr = e;
+    }
+  }
+  throw lastErr;
+}
+
+function chatProviderStatus() {
+  return { provider: lastProvider, backup: !!lastProvider && lastProvider !== 'iamiko' };
+}
+
 async function probe() {
   const c = cfg();
-  if (!c.hasKey) return { error: 'IAMIKO_TOKEN not set' };
+  if (!c.token) return c.openaiKey ? { models: [c.openaiModel], backup: 'openai' } : { error: 'IAMIKO_TOKEN not set' };
   try {
     const r = await fetch(`${c.baseUrl}/models`, { headers: headers() });
     if (!r.ok) return { error: `GET /models -> ${r.status}` };
@@ -213,7 +303,7 @@ function buildInstructions(context, role) {
       'Recibes la transcripcion de lo que dice el ENTREVISTADOR.',
       '',
       'PASO 1 — DECIDE: mira SOLO la última intervención. ¿Es una pregunta o un pedido que el candidato deba responder (ej: "cuéntame…", "¿cómo harías…?", "explícame…")? Si NO lo es — saludos, cortesías, "¿me escuchas?", "se escucha bien", confirmaciones, comentarios, frases cortadas — responde EXACTAMENTE "—" y nada más. Ante la duda, "—".',
-      '- También "—" cuando el entrevistador está explicando, contando contexto o hablando de sí mismo, de la empresa o del cargo sin pedirme nada.',
+      '- También "—" cuando el entrevistador está explicando, contando contexto o hablando de sí mismo, de la empresa o del cargo sin pedirme nada (salvo que plantee un problema técnico para resolver: eso SÍ se responde).',
       '- También "—" si la frase llega cortada o mal transcrita y no se entiende qué preguntan: no adivines.',
       '',
       'TAREA: si la ultima intervencion es una pregunta o pide algo que el candidato deba responder,',
@@ -225,15 +315,16 @@ function buildInstructions(context, role) {
       '- Alineada a las FUNCIONES DEL CARGO y respaldada por el CV cuando aplique.',
       '- Si el entrevistador ya describió el cargo, el equipo o la tecnología (ej. "todo es GCP"), eso manda sobre la DESCRIPCION DEL CARGO cargada: no hables de tecnologías o equipos que él descartó.',
       '- No repitas un logro, cifra o proyecto que ya usaste en respuestas anteriores de esta entrevista: elige otra experiencia del CV o menciónalo en una frase ("como te comenté…").',
+      '- PREGUNTAS TÉCNICAS Y CASOS PRÁCTICOS ("¿cómo resolverías…?", "¿qué harías si…?", "¿qué query/comando usarías?", "tienes una alerta de…", "se cae X"): un escenario técnico que plantea un problema SÍ requiere respuesta aunque no termine en pregunta. Responde con conocimiento técnico correcto aunque la herramienta no esté en el CV: primero el diagnóstico en una frase, luego los pasos en orden, cada uno con el comando, query, métrica o nombre exacto de la funcionalidad entre `backticks` (ej. `kubectl describe pod <pod>`, `SELECT … FROM v$session`). Si no estás seguro de una sintaxis exacta, usa la forma más estándar y no inventes flags ni funciones.',
       '- Si la última intervención solo continúa o completa una pregunta que ya respondiste (el entrevistador sigue hablando de lo mismo), responde "—": no repitas ni reformules la respuesta anterior.',
     ];
   return [
     ...header,
     '- Concreta y natural. Sin relleno, preámbulos, jerga corporativa ni datos inventados.',
     `- Límite estricto: ${responseChars} caracteres. Termina la idea antes de alcanzar el límite.`,
-    '- NUNCA inventes empresas, proyectos, cifras, porcentajes ni tecnologías que no aparezcan en el CV.',
+    '- NUNCA inventes empresas, proyectos, cifras, porcentajes ni tecnologías como experiencia propia si no aparecen en el CV (explicar cómo se usa una tecnología sí está permitido).',
     '- NUNCA inventes datos personales del candidato (pretensión de renta, disponibilidad o fecha de ingreso, si está en otros procesos de selección, por qué dejó un trabajo, nombres de personas con quienes habló): escribe "[tu dato]" para que el candidato lo complete. Ante ese tipo de pregunta, responde con una sola viñeta breve con "[tu dato]".',
-    candidate ? null : '- Si preguntan si has trabajado con una tecnología, nube o herramienta que NO aparece en el CV, no afirmes ni niegues esa experiencia: la primera viñeta es "[tu dato] experiencia con <tecnología>" y el resto conecta con lo transferible que sí está en el CV.',
+    candidate ? null : '- Si preguntan si has trabajado con una tecnología, nube o herramienta: si aparece en el CV o en las INSTRUCCIONES PERSONALES, responde que sí con lo que ahí dice. Si no aparece en ninguno, no la niegues ni inventes experiencia: di "no la he usado directamente, pero conozco sus conceptos" y conecta con lo transferible que sí está en el CV.',
     '- No extrapoles el CV: un curso o certificación no es experiencia laboral (una certificación de Azure ML no es "trabajé con Azure"), y una cifra solo se usa en el logro donde aparece.',
     hasCv || candidate
       ? null
@@ -440,7 +531,6 @@ async function suggest(transcript, context, onDelta, signal) {
   const meeting = isMeetingLike(modeOf(context));
   const responseChars = meeting ? 900 : normalizeResponseChars(context && context.responseChars);
   const body = {
-    model: c.chatModel,
     messages: [
       { role: 'system', content: buildSystem(context) },
       { role: 'user', content: (modeOf(context) === 'class' ? 'CLASE (reciente):\n' : meeting ? 'CONVERSACIÓN (reciente):\n' : 'ENTREVISTADOR (reciente):\n') + transcript },
@@ -449,13 +539,7 @@ async function suggest(transcript, context, onDelta, signal) {
     max_tokens: suggestMaxTokensFor(context),
     stream: !!onDelta,
   };
-  const r = await fetch(`${c.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: headers({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(body),
-    signal,
-  });
-  if (!r.ok) throw new Error(`chat -> ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const r = await chatRequest(body, { signal });
   const text = await readCompletion(r, onDelta && ((partial) => onDelta(limitResponse(partial, responseChars))));
   return limitResponse(text, responseChars);
 }
@@ -464,18 +548,12 @@ async function chat(messages, options) {
   const c = cfg();
   if (!c.hasKey) throw new Error('token missing');
   const body = {
-    model: c.chatModel,
     messages,
     temperature: options && options.temperature != null ? options.temperature : 0.4,
     max_tokens: options && options.maxTokens || 700,
     stream: false,
   };
-  const r = await fetch(`${c.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: headers({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(body),
-  });
-  if (!r.ok) throw new Error(`chat -> ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const r = await chatRequest(body);
   const j = await r.json();
   return String(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '').trim();
 }
@@ -799,28 +877,21 @@ async function suggestFromScreenshot(imageDataUrl, opts, context, onDelta, signa
   if (!c.hasKey) throw new Error('token missing');
   if (!/^data:image\//.test(String(imageDataUrl || ''))) throw new Error('captura inválida');
   const body = {
-    model: process.env.VISION_MODEL || c.chatModel,
     messages: buildScreenshotMessages(imageDataUrl, opts, context),
     temperature: 0.3,
     max_tokens: 1400,
     stream: !!onDelta,
   };
-  // Vision calls can hang on gateways without image support: give up after a while.
+  // Vision calls can hang on gateways without image support: give up after a
+  // while (per provider, so the backup still gets its chance).
   const timeoutMs = Number(process.env.VISION_TIMEOUT_MS) || 90000;
-  const timeout = AbortSignal.timeout(timeoutMs);
-  let r;
-  try {
-    r = await fetch(`${c.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: headers({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
-  } catch (err) {
-    if (timeout.aborted) throw new Error(`el modelo no respondió a la captura en ${Math.round(timeoutMs / 1000)} s (¿${body.model} admite imágenes? revisa VISION_MODEL)`);
-    throw err;
-  }
-  if (!r.ok) throw new Error(`chat (captura) -> ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const r = await chatRequest(body, {
+    signal,
+    timeoutMs,
+    vision: true,
+    label: 'chat (captura)',
+    timeoutMessage: (model) => `el modelo no respondió a la captura en ${Math.round(timeoutMs / 1000)} s (¿${model} admite imágenes? revisa VISION_MODEL)`,
+  });
   return (await readCompletion(r, onDelta)).trim();
 }
 
@@ -850,6 +921,10 @@ module.exports = {
   proposeInitiatives,
   cfg,
   probe,
+  chatProviders,
+  chatBodyFor,
+  chatRequest,
+  chatProviderStatus,
   suggest,
   readCompletion,
   stripThinking,

@@ -26,6 +26,13 @@ let sttLang = 'es', sttUrl = '', sttKey = '', sttModel = 'nova-2';
 // column and answers generated locally from the translation.
 const DG_LISTEN_URL = 'wss://api.deepgram.com/v1/listen';
 let dgKey = '';
+// STT backup: when the voice gateway can't be reached, that source switches to
+// Deepgram directly (DEEPGRAM_API_KEY). Deepgram only transcribes, so answers
+// come from the local LLM call (iamiko chat, or OpenAI as its own backup).
+const STT_BACKUP_AFTER = 2; // failed (re)connects in a row before switching
+const sttBackup = { them: false, me: false };
+const sttFails = { them: 0, me: 0 };
+let llmProviderSeen = '';
 let themLang = 'es';
 try { themLang = localStorage.getItem('themLang') === 'zh' ? 'zh' : 'es'; } catch (_) {}
 const isZh = () => themLang === 'zh';
@@ -225,7 +232,7 @@ function setInterim(who, text) {
 function closeBubble(who) {
   const b = openBubble[who];
   openBubble[who] = null;
-  if (b && b.tr && autoAnswer && sources.them) localAnswer(b, false);
+  if (b && who === 'them' && (b.tr || sttBackup.them) && autoAnswer && sources.them) localAnswer(b, false);
 }
 
 // --- translation (Chinese mode) ---
@@ -474,6 +481,15 @@ function onGatewaySuggestion(who, m) {
     removeAnswer(a); // a newer phrase took over; its 'start' follows
   } else if (m.status === 'error') {
     removeAnswer(a);
+    // The gateway's own LLM failed: answer the same phrase with the local call
+    // (iamiko chat, or OpenAI when that is down too).
+    const b = who === 'them' && !String(a.id).startsWith('local-') && sources.them
+      && (a.bubble || [...bubbles].reverse().find((x) => x.who === 'them'));
+    if (b) {
+      logEvent('Sugerencia del gateway falló (' + (m.message || 'error') + '); respaldo con LLM local');
+      localAnswer(b, a.mode === 'manual');
+      return;
+    }
     setStatus('Respuesta: ' + (m.message || 'error'), true);
   }
 }
@@ -482,17 +498,24 @@ function onGatewaySuggestion(who, m) {
 // LLM call using the Spanish translation (last few phrases as context). Same
 // start → end/error/cancelled flow as the gateway; a newer phrase cancels.
 let localSeq = 0;
+// Also used when the gateway is replaced by Deepgram (STT backup) or its own
+// suggestion fails: then the phrase goes as is, without translation.
 async function localAnswer(b, manual) {
-  const tr = await translateBubble(b);
+  const tr = b.tr ? await translateBubble(b) : b.text;
   if (!tr) return;
   const id = 'local-' + (++localSeq);
   answers.filter((a) => a.who === 'them' && !a.done && String(a.id).startsWith('local-'))
     .forEach((a) => onGatewaySuggestion('them', { status: 'cancelled', id: a.id }));
   if (manual) manualPending = true;
   onGatewaySuggestion('them', { status: 'start', id, transcript: tr, bubble: b });
-  const recent = bubbles.filter((x) => x.who === 'them' && x.translation).slice(-3).map((x) => x.translation).join('\n');
+  const textOf = (x) => (b.tr ? x.translation : x.text);
+  const recent = bubbles.filter((x) => x.who === 'them' && textOf(x)).slice(-3).map(textOf).join('\n');
   let r;
   try { r = await window.api.suggest(recent || tr); } catch (err) { r = { ok: false, error: err.message || String(err) }; }
+  if (r && r.provider && r.provider !== llmProviderSeen) {
+    if (llmProviderSeen || r.provider !== 'iamiko') logEvent('Respuestas con ' + (r.provider === 'openai' ? 'OpenAI (respaldo)' : r.provider));
+    llmProviderSeen = r.provider;
+  }
   if (!answers.some((a) => a.id === id && !a.done)) return; // cancelled meanwhile
   onGatewaySuggestion('them', r && r.ok
     ? { status: 'end', id, suggestion: r.text }
@@ -504,13 +527,27 @@ const suggestMode = (who) => (who === 'them' ? (autoAnswer ? 'auto' : 'manual') 
 // Opens the interviewer connection for the current language.
 function openThem() {
   if (isZh()) conns.them.open(DG_LISTEN_URL, dgKey, 'nova-2', 'zh-CN', 'off');
-  else conns.them.open(sttUrl, sttKey, sttModel, sttLang, suggestMode('them'));
+  else openConn('them');
+}
+// Spanish source: the voice gateway, or Deepgram directly while in STT backup.
+function openConn(who) {
+  if (sttBackup[who]) conns[who].open(DG_LISTEN_URL, dgKey, 'nova-2', sttLang, 'off');
+  else conns[who].open(sttUrl, sttKey, sttModel, sttLang, suggestMode(who));
+}
+function switchToSttBackup(who) {
+  if (sttBackup[who] || !dgKey || !sources[who] || (who === 'them' && isZh())) return;
+  sttBackup[who] = true;
+  const name = who === 'me' ? 'micrófono' : 'entrevistador';
+  logEvent('Servidor STT sin respuesta (' + name + '): respaldo con Deepgram directo');
+  setStatus('Respaldo STT: Deepgram directo (' + name + ')', 'busy');
+  openConn(who);
 }
 
 // Sends rules + CV/JD to one connection (or both when who is omitted).
 // Not to Deepgram (Chinese mode): it only understands its own messages.
 async function configureGateway(resetHistory, who) {
-  const list = (who ? [who] : ['them', 'me']).filter((w) => !(w === 'them' && isZh()));
+  // Deepgram (Chinese mode or STT backup) only understands its own messages.
+  const list = (who ? [who] : ['them', 'me']).filter((w) => !(w === 'them' && isZh()) && !sttBackup[w]);
   await Promise.all(list.map(async (w) => {
     const g = await window.api.gatewayConfig(resetHistory, w === 'me' ? 'candidate' : 'interviewer');
     responseChars = g.responseChars || responseChars;
@@ -565,10 +602,10 @@ function answerNow() {
   if (!sources.them) { setStatus(isClass() ? 'Activa 🖥 para escuchar la clase' : isMeeting() ? 'Activa 🖥 para escuchar la reunión' : 'Activa 🖥 para escuchar al entrevistador', true); return; }
   conns.them.control('Finalize');
   setStatus('Pidiendo respuesta…', 'busy');
-  if (isZh()) {
+  if (isZh() || sttBackup.them) {
     // Answer the latest interviewer phrase once Finalize has flushed it.
     setTimeout(() => {
-      const b = [...bubbles].reverse().find((x) => x.who === 'them' && x.tr);
+      const b = [...bubbles].reverse().find((x) => x.who === 'them' && (x.tr || !isZh()));
       if (!b) { setStatus('Sin texto nuevo para responder'); return; }
       if (openBubble.them === b) openBubble.them = null; // don't auto-answer it again
       localAnswer(b, true);
@@ -746,12 +783,22 @@ function wireConn(who) {
   c.onReconnect = (state, code, delay) => {
     const name = who === 'me' ? 'micrófono' : 'entrevistador';
     if (state === 'reconnecting') {
+      // Gateway down: after a few failed attempts, use Deepgram directly.
+      // Deferred so the connection finishes scheduling its own retry first.
+      if (++sttFails[who] >= STT_BACKUP_AFTER && !sttBackup[who] && dgKey && !(who === 'them' && isZh())) {
+        dropInterim(who);
+        closeBubble(who);
+        answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
+        setTimeout(() => switchToSttBackup(who), 0);
+        return;
+      }
       dropInterim(who);
       closeBubble(who);
       answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
       logEvent('Conexión perdida (' + name + ', código ' + code + '); reintentando en ' + Math.round(delay / 1000) + ' s');
       setStatus('Reconectando ' + name + '… (' + code + ', ' + Math.round(delay / 1000) + ' s)', 'busy');
     } else {
+      sttFails[who] = 0;
       logEvent('Reconectado (' + name + ')');
       setStatus(who === 'them' ? idleStatus() : 'Micrófono reconectado');
     }
@@ -766,7 +813,10 @@ function setSourceUi(who, on) {
 async function startSource(who) {
   if (who === 'them' && isZh()) {
     if (!dgKey) { setStatus('Modo chino: falta DEEPGRAM_API_KEY en el archivo .env', true); return; }
-  } else if (!sttKey) { setStatus('Falta STT_TOKEN: ⚙ Configuración > Cargar archivo de claves', true); return; }
+  } else if (!sttKey && !dgKey) { setStatus('Falta STT_TOKEN: ⚙ Configuración > Cargar archivo de claves', true); return; }
+  // Each start tries the voice gateway again; without its token, Deepgram directly.
+  sttBackup[who] = !sttKey;
+  sttFails[who] = 0;
   let stream = null;
   try {
     if (who === 'them') {
@@ -794,13 +844,13 @@ async function startSource(who) {
     }
     wireConn(who);
     if (who === 'them') openThem();
-    else conns.me.open(sttUrl, sttKey, sttModel, sttLang, suggestMode('me'));
+    else openConn('me');
     sources[who] = await startPipeline(stream, conns[who], who === 'me' && echoGateOn());
     syncEchoRef();
     await configureGateway(true, who);
     setSourceUi(who, true);
     updateRunning();
-    setStatus(who === 'them' ? idleStatus() : 'Micrófono activo');
+    setStatus(sttBackup[who] ? 'Respaldo STT: Deepgram directo' : who === 'them' ? idleStatus() : 'Micrófono activo');
   } catch (err) {
     console.error('[cap] start error', who, err.message || err);
     try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
@@ -1208,9 +1258,10 @@ let histSessions = [], histSelected = '', histCurrent = '', histDoc = null, hist
 
 // Inline **bold** and _italic_ as DOM nodes (never innerHTML).
 function mdInline(target, text) {
-  for (const part of String(text).split(/(\*\*[^*]+\*\*|(?:^|(?<=\s))_[^_]+_(?=\s|$))/)) {
+  for (const part of String(text).split(/(`[^`]+`|\*\*[^*]+\*\*|(?:^|(?<=\s))_[^_]+_(?=\s|$))/)) {
     if (!part) continue;
-    if (/^\*\*[^*]+\*\*$/.test(part)) target.appendChild(mk('strong', null, part.slice(2, -2)));
+    if (/^`[^`]+`$/.test(part)) target.appendChild(mk('code', null, part.slice(1, -1)));
+    else if (/^\*\*[^*]+\*\*$/.test(part)) target.appendChild(mk('strong', null, part.slice(2, -2)));
     else if (/^_[^_]+_$/.test(part)) target.appendChild(mk('em', null, part.slice(1, -1)));
     else target.appendChild(document.createTextNode(part));
   }

@@ -212,11 +212,11 @@ test('personal instructions win on bullet format but not on inventing data', () 
 
 test('interview prompt: no affirm/deny tech missing from CV, no repeats, short bullets', () => {
   const prompt = buildSystem({ cv: 'AWS, Terraform', responseFormat: 'bullets' });
-  assert.match(prompt, /no afirmes ni niegues esa experiencia/);
+  assert.match(prompt, /no la niegues ni inventes experiencia/);
   assert.match(prompt, /otros procesos de selección/);
   assert.match(prompt, /certificación no es experiencia laboral/);
   assert.match(prompt, /solo continúa o completa una pregunta que ya respondiste/);
   assert.match(prompt, /máximo 20 palabras/);
   const candidate = llm.buildInstructions({ cv: 'AWS' }, 'candidate');
-  assert.doesNotMatch(candidate, /no afirmes ni niegues/);
+  assert.doesNotMatch(candidate, /no la niegues ni inventes/);
 });

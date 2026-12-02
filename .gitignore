@@ -10,3 +10,4 @@ website/asistente-app/config.php
 website/deploy/*.zip
 website/public/descargas/
 website/asistente-app/transcripciones-desktop/
+asistente.conf.bak*

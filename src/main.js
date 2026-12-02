@@ -699,7 +699,7 @@ ipcMain.handle('gateway-config', (_e, resetHistory, role) => ({
 ipcMain.handle('suggest', async (_e, transcript) => {
   try {
     const text = await llm.suggest(transcript, llmContext());
-    return { ok: true, text };
+    return { ok: true, text, provider: llm.chatProviderStatus().provider };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }
