@@ -16,6 +16,100 @@ INSTALLERS = (
     "meeting-AIsist-x64.dmg",
 )
 BASE_URL = "https://asistente.maurocastro.cl/descargas/"
+UPLOAD_ATTEMPTS = 3
+
+
+def connect():
+    ftp = FTP_TLS(context=ssl.create_default_context(), timeout=120)
+    ftp.connect(os.environ["FTPS_HOST"], 21)
+    ftp.login(os.environ["FTPS_USER"], os.environ["FTPS_PASSWORD"])
+    ftp.prot_p()
+    # FTP root = docroot (descargas/) or = /home/maurocastro (the site deploy needs that).
+    try:
+        ftp.cwd("asistente.maurocastro.cl/descargas")
+    except error_perm:
+        ftp.cwd("descargas")
+    ftp.voidcmd("TYPE I")
+    return ftp
+
+
+def close(ftp):
+    try:
+        ftp.quit()
+    except Exception:
+        try:
+            ftp.close()
+        except Exception:
+            pass
+
+
+def is_temporary(name):
+    name = name.rsplit("/", 1)[-1]
+    return name.startswith(".meeting-AIsist-") and name.endswith(".part")
+
+
+def remove_stale(ftp):
+    """Deletes .part files left by earlier failed runs: a dropped connection
+    cannot clean up after itself, and they eat the hosting disk quota."""
+    try:
+        names = ftp.nlst("-a")
+    except error_perm:
+        names = ftp.nlst()
+    removed = 0
+    for name in names:
+        if is_temporary(name):
+            try:
+                ftp.delete(name.rsplit("/", 1)[-1])
+                removed += 1
+            except Exception:
+                print("No se pudo eliminar un temporal anterior", file=sys.stderr)
+    if removed:
+        print(f"Temporales anteriores eliminados: {removed}")
+
+
+def upload(file, size):
+    """Uploads one file to a temporary name, on a fresh connection per attempt.
+    -> the temporary name, already verified by size."""
+    last = None
+    for attempt in range(1, UPLOAD_ATTEMPTS + 1):
+        temporary = f".{file.name}.{uuid4().hex}.part"
+        ftp = None
+        try:
+            ftp = connect()
+            with file.open("rb") as source:
+                ftp.storbinary(f"STOR {temporary}", source, blocksize=256 * 1024)
+            if ftp.size(temporary) != size:
+                raise PublishError(f"Carga incompleta: {file.name}")
+            close(ftp)
+            print(f"{file.name}: subido ({size} bytes)")
+            return temporary
+        except Exception as error:
+            last = error
+            print(f"{file.name}: intento de carga {attempt}/{UPLOAD_ATTEMPTS} falló ({type(error).__name__})", file=sys.stderr)
+            if ftp is not None:
+                close(ftp)
+            cleanup([temporary])
+            if attempt < UPLOAD_ATTEMPTS:
+                time.sleep(15)
+    raise last
+
+
+def cleanup(temporaries):
+    if not temporaries:
+        return
+    try:
+        ftp = connect()
+    except Exception:
+        print("No se pudo reconectar para limpiar temporales", file=sys.stderr)
+        return
+    try:
+        for temporary in temporaries:
+            try:
+                ftp.delete(temporary)
+            except Exception:
+                pass
+    finally:
+        close(ftp)
 
 
 def publish(directory):
@@ -24,34 +118,26 @@ def publish(directory):
     if not all(sizes.values()):
         raise ValueError("El release contiene un instalador vacío")
 
-    with FTP_TLS(context=ssl.create_default_context(), timeout=120) as ftp:
-        ftp.connect(os.environ["FTPS_HOST"], 21)
-        ftp.login(os.environ["FTPS_USER"], os.environ["FTPS_PASSWORD"])
-        ftp.prot_p()
-        # FTP root = docroot (descargas/) or = /home/maurocastro (the site deploy needs that).
+    ftp = connect()
+    try:
+        remove_stale(ftp)
+    finally:
+        close(ftp)
+
+    pending = {}
+    try:
+        for file in files:
+            pending[file.name] = upload(file, sizes[file.name])
+        # All uploaded: swap them in together, so downloads never mix versions.
+        ftp = connect()
         try:
-            ftp.cwd("asistente.maurocastro.cl/descargas")
-        except error_perm:
-            ftp.cwd("descargas")
-        ftp.voidcmd("TYPE I")
-        pending = {}
-        try:
-            for file in files:
-                temporary = f".{file.name}.{uuid4().hex}.part"
-                pending[file.name] = temporary
-                with file.open("rb") as source:
-                    ftp.storbinary(f"STOR {temporary}", source, blocksize=256 * 1024)
-                if ftp.size(temporary) != sizes[file.name]:
-                    raise PublishError(f"Carga incompleta: {file.name}")
             for name in INSTALLERS:
                 ftp.rename(pending[name], name)
                 del pending[name]
         finally:
-            for temporary in pending.values():
-                try:
-                    ftp.delete(temporary)
-                except Exception:
-                    print(f"No se pudo eliminar {temporary}", file=sys.stderr)
+            close(ftp)
+    finally:
+        cleanup(list(pending.values()))
 
     for name, size in sizes.items():
         verify_public(name, size)
