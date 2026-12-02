@@ -136,3 +136,14 @@ test('isRepeatedAnswer: misma respuesta reformulada se descarta', () => {
   assert.ok(!isRepeatedAnswer(other, [a]));
   assert.ok(!isRepeatedAnswer('• [tu dato]', [a]));
 });
+
+test('collapseRepeats corta bucles del STT y deja frases normales', () => {
+  const { collapseRepeats } = require('../src/renderer/question');
+  const loop = 'vamos a debatir de todas estas ideas, ' + 'de todas estas ideas, '.repeat(40) + 'de todas estas';
+  assert.equal(collapseRepeats(loop), 'vamos a debatir de todas estas ideas, de todas estas');
+  assert.equal(collapseRepeats('Máximo, máximo, máximo, sí.'), 'Máximo, sí.');
+  // two in a row is normal speech
+  assert.equal(collapseRepeats('Claro, claro. Ya entendí'), 'Claro, claro. Ya entendí');
+  assert.equal(collapseRepeats('El pod es la unidad mínima'), 'El pod es la unidad mínima');
+  assert.equal(collapseRepeats(''), '');
+});

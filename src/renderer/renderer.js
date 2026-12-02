@@ -209,7 +209,8 @@ function addFinal(who, text) {
     openBubble[who] = b;
     txList.appendChild(b.el);
   }
-  b.text += (b.text ? ' ' : '') + text;
+  // The loop can span several finals, so the whole bubble is checked.
+  b.text = window.Question.collapseRepeats(b.text + (b.text ? ' ' : '') + text);
   b.txt.textContent = b.text;
   if (b.tr) scheduleTranslate(b); // its chip shows the translation instead
   else addChip(who, text, false);

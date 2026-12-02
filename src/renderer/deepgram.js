@@ -5,6 +5,21 @@
 // once (interviewer = system audio, you = microphone); the gateway allows 2.
 // If the socket drops while wanted (gateway restart 1012, idle 1011, network),
 // it reconnects by itself with backoff and re-sends the last Configure.
+// Technical terms the Spanish model otherwise spells by ear ("datadoc",
+// "QVECT describe", "Systetics"). Deepgram boosts them with `keywords`
+// (nova-2 and older) or `keyterm` (nova-3). Checked on 2026-12-02: Deepgram
+// direct applies them; the iamiko gateway accepts and ignores them.
+const STT_KEYWORDS = [
+  'Datadog', 'kubectl', 'Kubernetes', 'pod', 'CrashLoopBackOff', 'OOMKilled', 'ImagePullBackOff',
+  'deployment', 'ReplicaSet', 'Helm', 'GKE', 'Terraform', 'Jenkins', 'Vault', 'Grafana', 'Prometheus',
+  'Synthetics', 'APM', 'rollback', 'Oracle', 'pipeline', 'DevOps', 'SRE',
+];
+function addKeywords(params, model, lang) {
+  if (!/^(es|en)\b/.test(lang || '')) return; // Latin-script terms only help these (Chinese mode: none)
+  if (/nova-3/.test(model || '')) STT_KEYWORDS.forEach((k) => params.append('keyterm', k));
+  else STT_KEYWORDS.forEach((k) => params.append('keywords', k + ':2'));
+}
+
 window.createSTT = function createSTT(tag) {
   const log = (...a) => console.log('[' + tag + ']', ...a);
   const RETRY_MS = [1000, 2000, 4000, 8000, 15000];
@@ -38,6 +53,7 @@ window.createSTT = function createSTT(tag) {
         utterance_end_ms: '1000',
         suggest: suggest || 'off',
       });
+      addKeywords(p, model || 'nova-2', fixedLang);
       this._url = (url || 'wss://stt.iamiko.cl/v1/listen') + '?' + p.toString();
       this._key = key;
       this._want = true;

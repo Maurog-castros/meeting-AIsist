@@ -155,6 +155,38 @@
       .trim();
   }
 
+  // Speech-to-text sometimes gets stuck and emits the same few words over and
+  // over ("de todas estas ideas, de todas estas ideas, …" dozens of times).
+  // A run of 1-12 words repeated 3+ times in a row is cut down to one copy.
+  // Two in a row is left alone: people do say things twice.
+  const MAX_LOOP_WORDS = 12;
+  const MIN_LOOP_REPEATS = 3;
+  function collapseRepeats(text) {
+    const s = String(text || '');
+    const tokens = s.split(/\s+/).filter(Boolean);
+    if (tokens.length < MIN_LOOP_REPEATS) return s;
+    const key = tokens.map((t) => words(t).join(' '));
+    const out = [];
+    let i = 0;
+    while (i < tokens.length) {
+      let skipTo = -1;
+      for (let n = 1; n <= MAX_LOOP_WORDS && i + n * MIN_LOOP_REPEATS <= tokens.length; n++) {
+        if (!key.slice(i, i + n).some(Boolean)) continue;
+        let reps = 1;
+        while (i + (reps + 1) * n <= tokens.length) {
+          let same = true;
+          for (let k = 0; k < n; k++) if (key[i + k] !== key[i + reps * n + k]) { same = false; break; }
+          if (!same) break;
+          reps++;
+        }
+        if (reps >= MIN_LOOP_REPEATS) { skipTo = i + reps * n; out.push(...tokens.slice(i, i + n)); break; }
+      }
+      if (skipTo >= 0) i = skipTo;
+      else out.push(tokens[i++]);
+    }
+    return out.length === tokens.length ? s : out.join(' ').replace(/[,;]\s*$/, '');
+  }
+
   // Questions asked by the other side in a saved transcripcion.md, with the
   // date and time of each one. Lines look like "**[15:32:27] Entrevistador:** …";
   // the date comes from "- Inicio: 2026-11-25 15:16:02" and rolls over at
@@ -181,5 +213,5 @@
     return out;
   }
 
-  return { needsAnswer, isAskedQuestion, isClearQuestionEnd, isBackchannel, isRepeatedAnswer, isEcho, tidyAnswer, extractQuestions };
+  return { needsAnswer, isAskedQuestion, isClearQuestionEnd, isBackchannel, isRepeatedAnswer, isEcho, tidyAnswer, collapseRepeats, extractQuestions };
 });
