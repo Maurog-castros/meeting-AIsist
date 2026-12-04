@@ -15,7 +15,7 @@ const STT_KEYWORDS = [
   'Synthetics', 'APM', 'rollback', 'Oracle', 'pipeline', 'DevOps', 'SRE',
 ];
 function addKeywords(params, model, lang) {
-  if (!/^(es|en)\b/.test(lang || '')) return; // Latin-script terms only help these (Chinese mode: none)
+  if (!/^(es|en)\b/.test(lang || '')) return; // Latin-script terms: Spanish and English
   if (/nova-3/.test(model || '')) STT_KEYWORDS.forEach((k) => params.append('keyterm', k));
   else STT_KEYWORDS.forEach((k) => params.append('keywords', k + ':2'));
 }

@@ -49,7 +49,7 @@ test('si iamiko falla, responde OpenAI y queda primero un rato', withEnv({ IAMIK
     if (url.includes('iamiko')) return new Response('bad gateway', { status: 502 });
     return okJson('respuesta de respaldo');
   };
-  const text = await llm.translate('hola', 'zh');
+  const text = await llm.chat([{ role: 'user', content: 'hola' }]);
   assert.equal(text, 'respuesta de respaldo');
   assert.equal(calls.length, 2);
   assert.equal(calls[0].headers['X-Iamiko-Token'], 'tok');
@@ -65,12 +65,12 @@ test('error de red en iamiko también cae a OpenAI', withEnv({ IAMIKO_TOKEN: 'to
     if (url.includes('otro-gateway')) throw new TypeError('fetch failed');
     return okJson('ok');
   };
-  assert.equal(await llm.translate('hola', 'zh'), 'ok');
+  assert.equal(await llm.chat([{ role: 'user', content: 'hola' }]), 'ok');
 }));
 
 test('sin respaldo, propaga el error del gateway', withEnv({ IAMIKO_TOKEN: 'tok', IAMIKO_BASE_URL: 'https://solo.test/v1' }, async () => {
   global.fetch = async () => new Response('down', { status: 503 });
-  await assert.rejects(llm.translate('hola', 'zh'), /iamiko\) -> 503/);
+  await assert.rejects(llm.chat([{ role: 'user', content: 'hola' }]), /iamiko\) -> 503/);
 }));
 
 test('una cancelación del usuario no prueba el respaldo', withEnv({ IAMIKO_TOKEN: 'tok', IAMIKO_BASE_URL: 'https://cancel.test/v1', OPENAI_API_KEY: 'sk-test' }, async () => {

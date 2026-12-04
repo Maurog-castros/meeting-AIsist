@@ -142,7 +142,9 @@ function build_answer_messages(array $s, array $p, string $cv, array $docs, stri
         ...$format,
         "- $tone",
         "- Largo máximo: $chars caracteres. Termina la idea antes del límite.",
-        "- Responde en $lang.",
+        $lang === 'inglés'
+            ? '- Responde en INGLÉS (la llamada cambió a inglés), aunque estas instrucciones, el CV o las instrucciones personales estén en español: inglés hablado claro y simple, frases cortas y vocabulario común, fácil de decir en voz alta para un hispanohablante. La línea "PREGUNTA: " va en español (traducida) para entenderla rápido. Conserva tal cual nombres propios, siglas, comandos y términos técnicos.'
+            : '- Responde en español.',
         '- Usa el CV, la descripción del cargo y los documentos cuando aporten.',
         '- NUNCA inventes empresas, proyectos, cifras ni tecnologías que no estén en el CV o los documentos.',
         $cv === ''

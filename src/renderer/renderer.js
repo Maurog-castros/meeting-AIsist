@@ -20,10 +20,9 @@ if (IS_MAC) {
 
 let clickThrough = false;
 let sttLang = 'es', sttUrl = '', sttKey = '', sttModel = 'nova-2';
-// Interviewer language. 'es': voice gateway pinned to Spanish (language=es,
-// multilingual auto-detection disabled). 'zh': Deepgram nova-2 zh-CN
-// (the gateway has no Chinese), each phrase translated to Spanish in a second
-// column and answers generated locally from the translation.
+// Call language, switched by hand (Español/English) when an interview moves
+// to English mid-call. Both sources are pinned to it (no auto-detection) and
+// the answers come in that language. Not saved: every launch starts in Spanish.
 const DG_LISTEN_URL = 'wss://api.deepgram.com/v1/listen';
 let dgKey = '';
 // STT backup: when the voice gateway can't be reached, that source switches to
@@ -33,9 +32,9 @@ const STT_BACKUP_AFTER = 2; // failed (re)connects in a row before switching
 const sttBackup = { them: false, me: false };
 const sttFails = { them: 0, me: 0 };
 let llmProviderSeen = '';
-let themLang = 'es';
-try { themLang = localStorage.getItem('themLang') === 'zh' ? 'zh' : 'es'; } catch (_) {}
-const isZh = () => themLang === 'zh';
+let callLang = 'es';
+const isEn = () => callLang === 'en';
+const liveLang = () => (isEn() ? 'en' : sttLang);
 let responseChars = 500; // answer length limit (from settings)
 // 'interview': job-interview copilot. 'meeting': any conversation (work,
 // friends): live notes, summary on demand and a memory of open action items
@@ -187,16 +186,6 @@ function makeMsg(who, extraClass) {
   m.append(txt, whoEl);
   return { el: m, txt, whoEl };
 }
-// Bilingual bubble (Chinese mode): original | translation, side by side.
-function addTrColumn(msg) {
-  msg.el.classList.add('bi');
-  const tr = document.createElement('div');
-  tr.className = 'tr pending';
-  tr.textContent = '…';
-  msg.txt.after(tr);
-  msg.tr = tr;
-  return msg;
-}
 function addFinal(who, text) {
   if (!window.Question.isBackchannel(text)) noteSpeech();
   dropInterim(who);
@@ -204,7 +193,6 @@ function addFinal(who, text) {
   let b = openBubble[who];
   if (!b) {
     b = Object.assign({ who, text: '', time: new Date() }, makeMsg(who));
-    if (who === 'them' && isZh()) { addTrColumn(b); b.trSeq = 0; }
     bubbles.push(b);
     openBubble[who] = b;
     txList.appendChild(b.el);
@@ -212,8 +200,7 @@ function addFinal(who, text) {
   // The loop can span several finals, so the whole bubble is checked.
   b.text = window.Question.collapseRepeats(b.text + (b.text ? ' ' : '') + text);
   b.txt.textContent = b.text;
-  if (b.tr) scheduleTranslate(b); // its chip shows the translation instead
-  else addChip(who, text, false);
+  addChip(who, text, false);
   scheduleSessionLog();
   scrollTx();
 }
@@ -221,52 +208,19 @@ function setInterim(who, text) {
   if (!text) { dropInterim(who); return; }
   txEmpty(false);
   if (!interimEl[who]) {
-    const m = makeMsg(who, 'interim');
-    if (who === 'them' && isZh()) addTrColumn(m);
-    interimEl[who] = m.el;
+    interimEl[who] = makeMsg(who, 'interim').el;
   }
   interimEl[who].querySelector('.txt').textContent = text;
   txList.appendChild(interimEl[who]); // stays at the bottom
-  if (!(who === 'them' && isZh())) addChip(who, text, true);
+  addChip(who, text, true);
   scrollTx();
 }
 function closeBubble(who) {
   const b = openBubble[who];
   openBubble[who] = null;
-  if (b && who === 'them' && (b.tr || sttBackup.them) && autoAnswer && sources.them) localAnswer(b, false);
+  if (b && who === 'them' && sttBackup.them && autoAnswer && sources.them) localAnswer(b, false);
 }
 
-// --- translation (Chinese mode) ---
-// Each new final re-translates the whole bubble (debounced) so the Spanish
-// stays coherent; only the newest request may write the result.
-function scheduleTranslate(b) {
-  clearTimeout(b.trTimer);
-  b.trTimer = setTimeout(() => translateBubble(b), 250);
-}
-function translateBubble(b) {
-  clearTimeout(b.trTimer); b.trTimer = null;
-  if (b.trPromise && b.trSrc === b.text) return b.trPromise;
-  const src = b.text, seq = ++b.trSeq;
-  b.trSrc = src;
-  b.tr.classList.add('pending');
-  b.trPromise = window.api.translate(src, 'zh').then((r) => {
-    if (seq !== b.trSeq) return b.translation || '';
-    b.tr.classList.remove('pending');
-    if (r && r.ok && r.text) {
-      b.translation = r.text;
-      b.tr.textContent = r.text;
-      if (!b.chip || !b.chip.isConnected) { b.chip = document.createElement('span'); b.chip.className = 'chip them'; chipsEl.appendChild(b.chip); }
-      b.chip.textContent = r.text;
-      while (chipsEl.children.length > 8) chipsEl.firstChild.remove();
-      scheduleSessionLog();
-    } else {
-      b.tr.textContent = b.translation || '(sin traducción)';
-      setStatus('Traducción: ' + (r && r.error || 'error'), true);
-    }
-    return b.translation || '';
-  });
-  return b.trPromise;
-}
 // bubble: the phrase that was answered (local answers); else the latest one.
 function markQuestion(who, bubble, reply) {
   for (let i = bubbles.length - 1; i >= 0; i--) {
@@ -495,22 +449,20 @@ function onGatewaySuggestion(who, m) {
   }
 }
 
-// Chinese mode: Deepgram sends no suggestions, so answers come from the local
-// LLM call using the Spanish translation (last few phrases as context). Same
-// start → end/error/cancelled flow as the gateway; a newer phrase cancels.
+// STT backup (Deepgram directly) sends no suggestions, so answers come from
+// the local LLM call (last few phrases as context); also used when the
+// gateway's own suggestion fails. Same start → end/error/cancelled flow as the
+// gateway; a newer phrase cancels.
 let localSeq = 0;
-// Also used when the gateway is replaced by Deepgram (STT backup) or its own
-// suggestion fails: then the phrase goes as is, without translation.
 async function localAnswer(b, manual) {
-  const tr = b.tr ? await translateBubble(b) : b.text;
+  const tr = b.text;
   if (!tr) return;
   const id = 'local-' + (++localSeq);
   answers.filter((a) => a.who === 'them' && !a.done && String(a.id).startsWith('local-'))
     .forEach((a) => onGatewaySuggestion('them', { status: 'cancelled', id: a.id }));
   if (manual) manualPending = true;
   onGatewaySuggestion('them', { status: 'start', id, transcript: tr, bubble: b });
-  const textOf = (x) => (b.tr ? x.translation : x.text);
-  const recent = bubbles.filter((x) => x.who === 'them' && textOf(x)).slice(-3).map(textOf).join('\n');
+  const recent = bubbles.filter((x) => x.who === 'them' && x.text).slice(-3).map((x) => x.text).join('\n');
   let r;
   try { r = await window.api.suggest(recent || tr); } catch (err) { r = { ok: false, error: err.message || String(err) }; }
   if (r && r.provider && r.provider !== llmProviderSeen) {
@@ -525,18 +477,14 @@ async function localAnswer(b, manual) {
 
 const suggestMode = (who) => (who === 'them' ? (autoAnswer ? 'auto' : 'manual') : (mineAnswers ? 'auto' : 'off'));
 
-// Opens the interviewer connection for the current language.
-function openThem() {
-  if (isZh()) conns.them.open(DG_LISTEN_URL, dgKey, 'nova-2', 'zh-CN', 'off');
-  else openConn('them');
-}
-// Spanish source: the voice gateway, or Deepgram directly while in STT backup.
+// Opens a source in the call language: the voice gateway, or Deepgram
+// directly while in STT backup.
 function openConn(who) {
-  if (sttBackup[who]) conns[who].open(DG_LISTEN_URL, dgKey, 'nova-2', sttLang, 'off');
-  else conns[who].open(sttUrl, sttKey, sttModel, sttLang, suggestMode(who));
+  if (sttBackup[who]) conns[who].open(DG_LISTEN_URL, dgKey, 'nova-2', liveLang(), 'off');
+  else conns[who].open(sttUrl, sttKey, sttModel, liveLang(), suggestMode(who));
 }
 function switchToSttBackup(who) {
-  if (sttBackup[who] || !dgKey || !sources[who] || (who === 'them' && isZh())) return;
+  if (sttBackup[who] || !dgKey || !sources[who]) return;
   sttBackup[who] = true;
   const name = who === 'me' ? 'micrófono' : 'entrevistador';
   logEvent('Servidor STT sin respuesta (' + name + '): respaldo con Deepgram directo');
@@ -545,10 +493,9 @@ function switchToSttBackup(who) {
 }
 
 // Sends rules + CV/JD to one connection (or both when who is omitted).
-// Not to Deepgram (Chinese mode): it only understands its own messages.
 async function configureGateway(resetHistory, who) {
-  // Deepgram (Chinese mode or STT backup) only understands its own messages.
-  const list = (who ? [who] : ['them', 'me']).filter((w) => !(w === 'them' && isZh()) && !sttBackup[w]);
+  // Deepgram (STT backup) only understands its own messages.
+  const list = (who ? [who] : ['them', 'me']).filter((w) => !sttBackup[w]);
   await Promise.all(list.map(async (w) => {
     const g = await window.api.gatewayConfig(resetHistory, w === 'me' ? 'candidate' : 'interviewer');
     responseChars = g.responseChars || responseChars;
@@ -603,10 +550,10 @@ function answerNow() {
   if (!sources.them) { setStatus(isClass() ? 'Activa 🖥 para escuchar la clase' : isMeeting() ? 'Activa 🖥 para escuchar la reunión' : 'Activa 🖥 para escuchar al entrevistador', true); return; }
   conns.them.control('Finalize');
   setStatus('Pidiendo respuesta…', 'busy');
-  if (isZh() || sttBackup.them) {
+  if (sttBackup.them) {
     // Answer the latest interviewer phrase once Finalize has flushed it.
     setTimeout(() => {
-      const b = [...bubbles].reverse().find((x) => x.who === 'them' && (x.tr || !isZh()));
+      const b = [...bubbles].reverse().find((x) => x.who === 'them');
       if (!b) { setStatus('Sin texto nuevo para responder'); return; }
       if (openBubble.them === b) openBubble.them = null; // don't auto-answer it again
       localAnswer(b, true);
@@ -680,7 +627,7 @@ function addShotBubble(shot, dataUrl) {
 // Recent transcript as plain lines, for context next to the image.
 function recentTranscript(n) {
   return bubbles.filter((b) => b.text).slice(-(n || 8))
-    .map((b) => whoLabel(b.who) + ': ' + (b.translation || b.text)).join('\n');
+    .map((b) => whoLabel(b.who) + ': ' + b.text).join('\n');
 }
 
 let shotReqSeq = 0;
@@ -786,7 +733,7 @@ function wireConn(who) {
     if (state === 'reconnecting') {
       // Gateway down: after a few failed attempts, use Deepgram directly.
       // Deferred so the connection finishes scheduling its own retry first.
-      if (++sttFails[who] >= STT_BACKUP_AFTER && !sttBackup[who] && dgKey && !(who === 'them' && isZh())) {
+      if (++sttFails[who] >= STT_BACKUP_AFTER && !sttBackup[who] && dgKey) {
         dropInterim(who);
         closeBubble(who);
         answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
@@ -812,9 +759,7 @@ function setSourceUi(who, on) {
 }
 
 async function startSource(who) {
-  if (who === 'them' && isZh()) {
-    if (!dgKey) { setStatus('Modo chino: falta DEEPGRAM_API_KEY en el archivo .env', true); return; }
-  } else if (!sttKey && !dgKey) { setStatus('Falta STT_TOKEN: ⚙ Configuración > Cargar archivo de claves', true); return; }
+  if (!sttKey && !dgKey) { setStatus('Falta STT_TOKEN: ⚙ Configuración > Cargar archivo de claves', true); return; }
   // Each start tries the voice gateway again; without its token, Deepgram directly.
   sttBackup[who] = !sttKey;
   sttFails[who] = 0;
@@ -844,8 +789,7 @@ async function startSource(who) {
       });
     }
     wireConn(who);
-    if (who === 'them') openThem();
-    else openConn('me');
+    openConn(who);
     sources[who] = await startPipeline(stream, conns[who], who === 'me' && echoGateOn());
     syncEchoRef();
     await configureGateway(true, who);
@@ -878,26 +822,34 @@ async function stop() {
   if (!statusEl.classList.contains('err')) setStatus('Detenido');
 }
 
-// Interviewer language selector. While listening, only the socket is swapped:
-// the audio pipeline keeps feeding conns.them.
+// Call language selector (Español / English), also Ctrl+Shift+L. While
+// listening, only the sockets are swapped: the audio pipelines keep feeding
+// conns.them / conns.me. The transcript and earlier answers stay.
 function applyLangUi() {
-  el('themLang').value = themLang;
-  el('panes').classList.toggle('bilingual', isZh());
+  el('themLang').value = callLang;
+  el('themLang').classList.toggle('en', isEn());
 }
-el('themLang').onchange = async () => {
-  themLang = el('themLang').value === 'zh' ? 'zh' : 'es';
-  try { localStorage.setItem('themLang', themLang); } catch (_) {}
+async function setCallLang(lang) {
+  const next = lang === 'en' ? 'en' : 'es';
+  if (next === callLang) return;
+  callLang = next;
   applyLangUi();
-  if (!sources.them) { setStatus(isZh() ? 'Entrevistador en chino: transcripción + traducción al español' : 'Entrevistador: español'); return; }
-  if (isZh() && !dgKey) { setStatus('Modo chino: falta DEEPGRAM_API_KEY en el archivo .env', true); return; }
-  dropInterim('them');
-  openBubble.them = null;
+  try { await window.api.setCallLang(callLang); } catch (_) {}
+  const label = isEn() ? 'inglés' : 'español';
+  logEvent('Idioma cambiado a ' + label);
+  const live = ['them', 'me'].filter((w) => sources[w]);
+  if (!live.length) { setStatus('Idioma: ' + label + ' (transcripción y respuestas)'); return; }
   manualPending = false;
-  answers.filter((a) => a.who === 'them' && !a.done).forEach(removeAnswer);
-  openThem();
-  await configureGateway(true, 'them');
-  setStatus(isZh() ? 'Escuchando en chino → español' : idleStatus());
-};
+  for (const w of live) {
+    flushInterim(w);
+    openBubble[w] = null; // new phrases start a new bubble
+    answers.filter((a) => a.who === w && !a.done).forEach(removeAnswer);
+    openConn(w);
+  }
+  await configureGateway(false);
+  setStatus(isEn() ? '🇬🇧 Escuchando en inglés — respuestas en inglés' : '🇪🇸 Escuchando en español');
+}
+el('themLang').onchange = () => setCallLang(el('themLang').value);
 applyLangUi();
 
 el('sysBtn').onclick =() => (sources.them ? stopSource('them').then(() => setStatus('Entrevistador en pausa')) : startSource('them'));
@@ -1204,8 +1156,6 @@ async function endMeeting() {
       live.forEach(flushInterim);
       await Promise.all(live.map(stopSource));
     }
-    // Chinese mode: wait for translations still in flight.
-    await Promise.all(bubbles.filter((b) => b.tr && (b.trTimer || b.trPromise)).map((b) => translateBubble(b).catch(() => '')));
     if (!meeting) {
       const dir = await clearAll(); // saves the session log (transcripciones/)
       if (!statusEl.classList.contains('err')) {
@@ -1465,7 +1415,7 @@ document.addEventListener('keydown', (ev) => {
 // --- session log (transcripciones/) ---
 // Snapshot of the session: transcript + finished answers.
 function sessionSnapshot() {
-  const transcript = bubbles.filter((b) => b.text).map((b) => ({ who: b.who, text: b.text, translation: b.translation || '', time: b.time && b.time.toISOString() }));
+  const transcript = bubbles.filter((b) => b.text).map((b) => ({ who: b.who, text: b.text, time: b.time && b.time.toISOString() }));
   const done = answers.filter((a) => a.done && !isNoAnswer(a.text.trim()))
     .map((a) => ({ who: a.who, question: a.question, text: answerText(a), mode: a.mode, time: a.time.toISOString() }));
   const screenshots = shots.filter((x) => x.file).map((x) => ({ file: x.file, prompt: x.prompt || '', time: x.time.toISOString() }));
@@ -1537,6 +1487,7 @@ window.api.onShortcut((name) => {
   if (name === 'answer') answerNow();
   else if (name === 'clear') clearAll();
   else if (name === 'screenshot') captureScreenshot();
+  else if (name === 'lang') setCallLang(isEn() ? 'es' : 'en');
 });
 document.addEventListener('keydown', (ev) => {
   if (!ev.ctrlKey || ev.altKey || ev.metaKey) return;

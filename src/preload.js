@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
   config: () => ipcRenderer.invoke('config'),
   suggest: (transcript) => ipcRenderer.invoke('suggest', transcript),
-  translate: (text, from) => ipcRenderer.invoke('translate', text, from),
+  setCallLang: (lang) => ipcRenderer.invoke('set-call-lang', lang),
   gatewayConfig: (resetHistory, role) => ipcRenderer.invoke('gateway-config', resetHistory, role),
   practiceQuestion: (history) => ipcRenderer.invoke('practice-question', history),
   evaluatePractice: (history) => ipcRenderer.invoke('practice-evaluate', history),

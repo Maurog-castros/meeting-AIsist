@@ -234,10 +234,15 @@ function saveMemoryToDisk() {
 }
 // Context for LLM calls; meeting/class mode adds the memory of that kind
 // (open items + last meetings or classes). mode defaults to the current one.
+// Call language picked in the live view ('es' | 'en'). Not saved: every
+// launch starts in Spanish.
+let callLang = 'es';
+
 function llmContext(exceptMeetingId, mode) {
   const m = llm.normalizeMode(mode || context.mode);
-  if (!llm.isMeetingLike(m)) return context;
+  if (!llm.isMeetingLike(m)) return Object.assign({}, context, { callLang });
   return Object.assign({}, context, {
+    callLang,
     mode: m,
     memoryContext: meetingMemory.buildMemoryContext(memory, { exceptMeetingId, kind: m }),
   });
@@ -688,16 +693,15 @@ ipcMain.handle('config', () => {
     sttUrl: c.sttUrl,
     sttKey: c.sttKey,
     sttModel: c.sttModel,
-    // Chinese interviewer: the voice gateway (parakeet-tdt) has no Chinese, so
-    // that source goes straight to Deepgram (nova-2, zh-CN).
+    // Deepgram directly: STT backup when the voice gateway is down.
     dgKey: process.env.DEEPGRAM_API_KEY || '',
   };
 });
 
-// Live translation of the interviewer's phrase (Chinese mode).
-ipcMain.handle('translate', async (_e, text, from) => {
-  try { return { ok: true, text: await llm.translate(text, from) }; }
-  catch (err) { return { ok: false, error: String(err && err.message || err) }; }
+// Call language switched by hand in the live view (Spanish <-> English).
+ipcMain.handle('set-call-lang', (_e, lang) => {
+  callLang = llm.normalizeCallLang(lang);
+  return { lang: callLang, sttLang: llm.sttLangFor({ callLang }) };
 });
 
 // Live interview answers come from the voice gateway on the STT socket; the
@@ -1199,7 +1203,7 @@ ipcMain.on('set-layout', (_e, mode, compactHeight) => {
 
 // Answer / clear shortcuts are global only while the interviewer is being
 // heard, so they don't steal Ctrl+Shift+Enter / Backspace from other apps.
-const LIVE_SHORTCUTS = { 'CommandOrControl+Shift+Enter': 'answer', 'CommandOrControl+Shift+Backspace': 'clear' };
+const LIVE_SHORTCUTS = { 'CommandOrControl+Shift+Enter': 'answer', 'CommandOrControl+Shift+Backspace': 'clear', 'CommandOrControl+Shift+L': 'lang' };
 let liveShortcuts = false;
 ipcMain.on('set-live-shortcuts', (_e, on) => {
   if (!!on === liveShortcuts) return;

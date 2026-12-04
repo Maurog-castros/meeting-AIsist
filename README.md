@@ -58,9 +58,9 @@ Tests: `npm test` (node:test, sin dependencias extra).
 | `VISION_MODEL` | opcional: modelo con visión para 📸 Captura (def. `CHAT_MODEL`) |
 | `STT_URL` | STT en vivo, WebSocket compatible con Deepgram (def. `wss://stt.iamiko.cl/v1/listen`) |
 | `STT_TOKEN` | clave de la puerta de voz (**obligatorio**) |
-| `STT_LANG` | idioma fijo del STT (def. `es`; `multi`/`auto` o valores inválidos se fuerzan a `es`) |
+| `STT_LANG` | idioma fijo del STT en modo español (def. `es`; `multi`/`auto` o valores inválidos se fuerzan a `es`). El inglés se elige a mano en el selector |
 | `STT_MODEL` | modelo de STT (def. `nova-2`) |
-| `DEEPGRAM_API_KEY` | opcional: voz del entrevistador (TTS) en la práctica y STT en modo chino |
+| `DEEPGRAM_API_KEY` | opcional: voz del entrevistador (TTS) en la práctica y respaldo STT si cae la puerta de voz |
 | `DEEPGRAM_TTS_MODEL` | voz del entrevistador en la práctica (def. `aura-2-olivia-es`) |
 | `VISION_TIMEOUT_MS` | tiempo máximo de una consulta con captura (def. 90000 ms) |
 | `UPDATE_REPO` | repositorio de releases del updater (def. `Maurog-castros/meeting-AIsist`) |
@@ -77,6 +77,7 @@ En la app instalada, usa **Iniciar sesión** o **Cargar archivo de claves** desd
 | `Ctrl+Shift+X` | capturar la pantalla y adjuntarla a la conversación |
 | `Ctrl+Shift+Enter` | pedir respuesta ahora (solo mientras se escucha el audio del sistema) |
 | `Ctrl+Shift+Backspace` | limpiar y empezar una sesión nueva (ídem) |
+| `Ctrl+Shift+L` | cambiar el idioma de la llamada español ⇄ inglés (ídem) |
 | `Ctrl+←` / `Ctrl+→` | respuesta o nota anterior / siguiente |
 
 En macOS se usa `Cmd` en lugar de `Ctrl` (salvo `Ctrl+←/→`).
@@ -97,9 +98,12 @@ En macOS se usa `Cmd` en lugar de `Ctrl` (salvo `Ctrl+←/→`).
 ### 🎤 Práctica de entrevista
 Simulación de 2 a 10 preguntas generadas según tu CV y el cargo. Para cada pregunta: voz del entrevistador opcional (🔊, requiere `DEEPGRAM_API_KEY`), una respuesta óptima de referencia y tu respuesta por micrófono. Al final (o antes, con *Terminar y evaluar*) entrega puntaje, fortalezas, aspectos a mejorar, una respuesta rehecha y un plan de práctica.
 
-### Idiomas del entrevistador
-- Selector en el panel de transcripción. **Español** (por defecto): la puerta de voz se abre con `language=es` y `detect_language=false`; la detección multilenguaje queda desactivada para evitar que frases en español se transcriban como inglés u otro idioma. **No reconoce chino.**
-- **中文 Chino → Español**: el audio del sistema va directo a Deepgram (`nova-2`, `zh-CN`; usa `DEEPGRAM_API_KEY` y consume su saldo). Cada frase se traduce al español en una segunda columna y las sugerencias se generan a partir de la traducción. El micrófono sigue por la puerta de voz. El log guarda original y traducción.
+### Idioma de la llamada (español ⇄ inglés)
+- Selector **🇪🇸 Español / 🇬🇧 English** en el panel de transcripción, o `Ctrl+Shift+L` mientras se escucha. Pensado para cuando una entrevista pasa de repente al inglés: lo cambias a mano en ese momento.
+- El idioma siempre es fijo (`detect_language=false`, sin autodetección): al cambiarlo, las conexiones del entrevistador y del micrófono se reabren con `language=en` (o `es`) sin cortar el audio. La transcripción y las respuestas anteriores se mantienen.
+- **English**: las respuestas sugeridas (en vivo, 💡 Responder y 📸 Captura) llegan en inglés hablado simple, fácil de leer en voz alta; términos técnicos y comandos se mantienen. En reunión/clase las notas siguen en español y solo la respuesta sugerida va en inglés.
+- No se guarda: cada vez que abres la app empieza en español. La práctica de entrevista sigue en español.
+- Web: el mismo cambio está en el menú 🌐 de la llamada (o `Ctrl+Shift+L`); queda guardado en la sesión.
 
 ## 👥 Modo reunión
 Elige **👥 Reunión** en el selector de la barra (queda guardado). 🖥 escucha a los demás en la videollamada; 🎙 capta tu voz o una conversación en persona.

@@ -391,6 +391,7 @@
     const p = new URLSearchParams({
       model: sttCfg.model || 'nova-2',
       language: S.session.language || 'es',
+      detect_language: 'false', // pinned: switched by hand (menu or Ctrl+Shift+L)
       encoding: 'linear16',
       sample_rate: '16000',
       channels: '1',
@@ -789,6 +790,7 @@
     if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); screenshot(); return; }
     if (e.key === 'Enter') { e.preventDefault(); requestAnswer('force'); return; }
     if (e.code === 'Space' && e.shiftKey) { e.preventDefault(); toggleChat(); return; }
+    if (e.shiftKey && (e.key === 'L' || e.key === 'l')) { e.preventDefault(); setLanguage(S.session.language === 'en' ? 'es' : 'en'); return; }
     if (typing) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }

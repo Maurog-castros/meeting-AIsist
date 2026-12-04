@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeSttLang, gatewayConfigure } = require('../src/llm');
+const { normalizeSttLang, normalizeCallLang, gatewayConfigure, buildInstructions, buildScreenshotPrompt } = require('../src/llm');
 
 test('STT: idioma fijo, sin detección multilenguaje', () => {
   assert.equal(normalizeSttLang(undefined), 'es');
@@ -24,7 +24,31 @@ test('Configure del gateway fija language=es y detect_language=false', () => {
   }
 });
 
-test('createSTT envía palabras técnicas al STT en español, no en chino', () => {
+test('idioma de la llamada: solo es/en, español por defecto', () => {
+  assert.equal(normalizeCallLang(undefined), 'es');
+  assert.equal(normalizeCallLang('zh'), 'es');
+  assert.equal(normalizeCallLang('en'), 'en');
+});
+
+test('llamada en inglés: STT en inglés y respuestas en inglés', () => {
+  const en = gatewayConfigure({ cv: '', jd: '', callLang: 'en' }, false, 'interviewer');
+  assert.equal(en.language, 'en');
+  assert.equal(en.detect_language, false);
+  assert.match(en.instructions, /CAMBIÓ A INGLÉS/);
+  assert.match(en.instructions, /\[your info\]/);
+  // The "—" rule stays the last line.
+  assert.match(en.instructions, /"—"\.$/);
+  const es = gatewayConfigure({ cv: '', jd: '' }, false, 'interviewer');
+  assert.equal(es.language, 'es');
+  assert.doesNotMatch(es.instructions, /INGLÉS/);
+  // Meeting: notes stay in Spanish, suggested replies in English.
+  const meeting = buildInstructions({ mode: 'meeting', callLang: 'en' });
+  assert.match(meeting, /notas siguen en español/);
+  assert.match(buildScreenshotPrompt({ callLang: 'en' }), /INGLÉS/);
+  assert.doesNotMatch(buildScreenshotPrompt({}), /INGLÉS/);
+});
+
+test('createSTT envía palabras técnicas al STT en español e inglés', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const vm = require('node:vm');
@@ -40,6 +64,10 @@ test('createSTT envía palabras técnicas al STT en español, no en chino', () =
   const n3 = open('nova-3', 'es');
   assert.ok(n3.getAll('keyterm').includes('Datadog'));
   assert.equal(n3.getAll('keywords').length, 0);
-  const zh = open('nova-2', 'zh-CN');
-  assert.equal(zh.getAll('keywords').length, 0);
+  const en = open('nova-2', 'en');
+  assert.equal(en.get('language'), 'en');
+  assert.equal(en.get('detect_language'), 'false');
+  assert.ok(en.getAll('keywords').includes('Datadog:2'));
+  const fr = open('nova-2', 'fr');
+  assert.equal(fr.getAll('keywords').length, 0);
 });

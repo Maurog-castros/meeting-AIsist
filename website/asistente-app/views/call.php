@@ -106,7 +106,7 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
       <div class="pnl-head">
         <span class="meter" id="meter" title="Nivel de audio"><i></i><i></i><i></i></span>
         <div class="dd">
-          <button class="chip-btn" data-dd="lang-menu"><?= icon('globe', 15) ?><span data-label="language"></span><?= icon('chevron', 14) ?></button>
+          <button class="chip-btn" data-dd="lang-menu" title="Idioma de la llamada: transcripción y respuestas (Ctrl+Shift+L)"><?= icon('globe', 15) ?><span data-label="language"></span><?= icon('chevron', 14) ?></button>
           <div class="dd-menu dd-small" id="lang-menu">
             <button data-lang="es">Español<?= icon('check', 15) ?></button>
             <button data-lang="en">Inglés<?= icon('check', 15) ?></button>

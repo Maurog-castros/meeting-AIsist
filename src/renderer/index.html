@@ -101,22 +101,12 @@
   .msg.me { align-self:flex-end; text-align:right; }
   .msg.me .txt { color:#c9cfdc; }
   .msg.interim .txt { opacity:.6; font-style:italic; }
-  /* interviewer language + bilingual (Chinese → Spanish) columns */
+  /* call language (Español / English) */
   .lang-select { font:inherit; font-size:12px; color:var(--fg); background:var(--card); border:1px solid var(--line);
                  border-radius:7px; padding:3px 6px; cursor:pointer; max-width:100%; }
   .lang-select:hover { border-color:var(--line-strong); }
+  .lang-select.en { border-color:var(--acc); color:var(--acc); font-weight:600; }
   .lang-select option { background:#1b1f29; color:var(--fg); }
-  #panes.bilingual { grid-template-columns:minmax(320px, 58%) 1fr; }
-  .tx-cols { display:none; }
-  #panes.bilingual .tx-cols { display:grid; grid-template-columns:1fr 1fr; column-gap:14px; padding:5px 10px;
-                               font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
-                               color:var(--dim); border-bottom:1px solid var(--line); flex:none; }
-  #panes.bilingual .tx-cols span:last-child { color:var(--acc); }
-  .msg.bi { display:grid; grid-template-columns:1fr 1fr; column-gap:14px; row-gap:3px; width:100%; max-width:100%; }
-  .msg.bi .who { grid-column:1 / -1; }
-  .msg.bi .tr { font-size:13px; line-height:1.45; color:var(--fg); padding-left:12px; border-left:2px solid rgba(110,168,254,.45); }
-  .msg.bi .tr.pending { color:var(--mut); }
-  .msg.bi .txt { font-weight:500; color:var(--mut); }
   .msg .q { color:var(--ok); }
   .msg .q::after { content:" ●"; }
 
@@ -414,13 +404,12 @@
     <main id="panes">
       <section class="pane" aria-label="Transcripción">
         <div class="pane-head">
-          <select id="themLang" class="lang-select" title="Idioma del entrevistador" aria-label="Idioma del entrevistador">
+          <select id="themLang" class="lang-select" title="Idioma de la llamada: transcripción y respuestas (Ctrl+Shift+L)" aria-label="Idioma de la llamada">
             <option value="es">🇪🇸 Español</option>
-            <option value="zh">中文 Chino → Español</option>
+            <option value="en">🇬🇧 English</option>
           </select>
           <span class="spacer"></span>
         </div>
-        <div class="tx-cols" aria-hidden="true"><span>中文 · original</span><span>Español · traducción</span></div>
         <div id="txList" class="tx-list"><div class="tx-empty">Pulsa 🖥 para escuchar al entrevistador y 🎙 para tu voz.</div></div>
       </section>
       <section id="ansPane" class="pane" aria-label="Respuesta sugerida">
