@@ -1,7 +1,7 @@
 {
   "name": "meeting-aisist",
   "productName": "meeting-AIsist",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Meeting assistant overlay: system-audio capture -> STT -> LLM suggested answers",
   "main": "src/main.js",
   "scripts": {
