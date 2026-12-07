@@ -85,6 +85,7 @@ const TONE_RULES = {
 };
 
 // Format + STAR + filler-word rules for interview answers.
+const KEYWORD_RULE = '- Marca en **negrita** 1 o 2 palabras clave por viñeta (el dato, la herramienta o la idea que el candidato debe recordar), nunca frases completas ni rótulos con dos puntos.';
 function formatRulesFor(context) {
   const format = normalizeResponseFormat(context && context.responseFormat);
   const rules = {
@@ -95,16 +96,18 @@ function formatRulesFor(context) {
     script: [
       '- FORMATO: SIEMPRE empieza con una frase inicial natural (sin viñeta) que responde directo, y luego una lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
       '- Cada viñeta debe expresar una sola idea fácil de decir en voz alta, en máximo 20 palabras.',
+      KEYWORD_RULE,
     ],
     bullets: [
       '- FORMATO: lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
-      '- Cada viñeta es una idea para decir con tus propias palabras, no una frase para leer: máximo 20 palabras, sin subtítulos en negrita (salvo los de STAR).',
+      '- Cada viñeta es una idea para decir con tus propias palabras, no una frase para leer: máximo 20 palabras, sin subtítulos ni rótulos.',
+      KEYWORD_RULE,
     ],
   }[format];
   if (context && context.responseStar === true) {
     rules.push(format === 'full'
       ? '- MÉTODO STAR: si la pregunta pide una experiencia o situación (conductual o situacional), cuenta la historia en orden Situación → Tarea → Acción → Resultado, de forma natural y sin rotular las partes.'
-      : '- MÉTODO STAR: si la pregunta pide una experiencia o situación (conductual o situacional), usa exactamente 4 viñetas que empiecen con "• **Situación:**", "• **Tarea:**", "• **Acción:**" y "• **Resultado:**" (si hay frase inicial, va antes). En otras preguntas ignora esta regla.');
+      : '- MÉTODO STAR: si la pregunta pide una experiencia o situación (conductual o situacional), ordena las viñetas como la historia: contexto, lo que yo tenía que lograr, lo que hice (con detalle) y el resultado. NUNCA rotules las partes ("Situación:", "Tarea:", "Acción:", "Resultado:") ni nombres el método: el candidato lee de reojo y las etiquetas terminan dichas en voz alta. En otras preguntas ignora esta regla.');
   }
   if (context && context.responseFiller === true && format === 'full') {
     rules.push('- MULETILLAS: incluye 2 o 3 muletillas naturales del habla ("bueno", "mira", "la verdad es que", "o sea") para que suene espontáneo y no leído. Sin exagerar.');

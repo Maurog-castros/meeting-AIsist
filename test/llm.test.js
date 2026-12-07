@@ -56,7 +56,8 @@ test('el prompt respeta bullets o texto continuo', () => {
 test('guion + viñetas, STAR, muletillas y tono', () => {
   const script = buildSystem({ responseFormat: 'script', responseStar: true, responseTone: 'technical' });
   assert.match(script, /frase inicial natural/);
-  assert.match(script, /\*\*Situación:\*\*/);
+  assert.match(script, /NUNCA rotules las partes/);
+  assert.match(script, /palabras clave por viñeta/);
   assert.match(script, /Tono técnico/);
   assert.doesNotMatch(script, /MULETILLAS/); // solo con guion completo
 

@@ -46,6 +46,18 @@
     return INTERROGATIVE.test(t) || REQUEST.test(t) || LEADING_UNACCENTED.test(t) || CLOSER.test(t);
   }
 
+  // Tag questions ("…, ¿cierto?", "¿ya?", "¿sí?") are a speaking habit, not a
+  // request: an interviewer explaining the process ends half her sentences
+  // with them. True when the only question signal is such a tag.
+  const TAG = /[¿]?\s*(?<![\p{L}])(?:cierto|ya|s[ií]|verdad|ok|okay|vale|no|me sigues|de acuerdo)(?![\p{L}])\s*\?/giu;
+  const BARE_TAG = /(?<![\p{L}])(?:cierto|verdad)(?![\p{L}])/giu;
+  function isOnlyTagQuestion(text) {
+    const t = String(text || '');
+    if (!needsAnswer(t)) return false;
+    const stripped = t.replace(TAG, ' ').replace(BARE_TAG, ' ');
+    return stripped !== t && !needsAnswer(stripped);
+  }
+
   // Stricter test for listing questions afterwards: needsAnswer() fires on any
   // "cómo"/"puedes" ("te comento cómo vamos a avanzar"), which is fine for a
   // live suggestion but clutters a list. Here an accented interrogative only
@@ -213,5 +225,5 @@
     return out;
   }
 
-  return { needsAnswer, isAskedQuestion, isClearQuestionEnd, isBackchannel, isRepeatedAnswer, isEcho, tidyAnswer, collapseRepeats, extractQuestions };
+  return { needsAnswer, isOnlyTagQuestion, isAskedQuestion, isClearQuestionEnd, isBackchannel, isRepeatedAnswer, isEcho, tidyAnswer, collapseRepeats, extractQuestions };
 });

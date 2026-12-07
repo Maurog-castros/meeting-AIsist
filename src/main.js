@@ -901,6 +901,7 @@ ipcMain.handle('screenshot-suggest', async (e, id, opts, reqId) => {
     const text = await llm.suggestFromScreenshot(shot.dataUrl, opts || {}, llmContext(), (partial) => {
       if (!e.sender.isDestroyed()) e.sender.send('screenshot-delta', key, partial);
     });
+    if (text.length < 3) console.warn('[shot] respuesta vacía del modelo:', JSON.stringify(text));
     return { ok: true, text };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };

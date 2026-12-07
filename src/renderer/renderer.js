@@ -316,7 +316,9 @@ function renderAnswer() {
   const q = String(a.question || '').trim();
   el('ansTitle').textContent = q.length > 160 ? q.slice(0, 159) + '…' : q;
   const t = a.text.trim();
-  if (t.length < 3 || isNoAnswer(t)) { ansEl.textContent = 'Pensando…'; ansEl.classList.add('empty'); }
+  // "Pensando…" only while it is generating: a finished answer that came back
+  // empty must not look stuck.
+  if (t.length < 3 || isNoAnswer(t)) { ansEl.textContent = a.done ? 'Sin respuesta del modelo.' : 'Pensando…'; ansEl.classList.add('empty'); }
   else { formatAnswer(ansEl, answerText(a)); ansEl.classList.remove('empty'); }
   const label = a.mode === 'screenshot' ? 'Sugerencia (captura)' : isMeetingReply(a) ? 'Respuesta sugerida' : isMeeting()
     ? (a.who === 'me' ? 'Nota (tú)' : 'Nota')
@@ -365,6 +367,8 @@ function skipSuggestion(who, transcript) {
   if (!String(transcript || '').trim()) return false; // nothing to judge by
   if (who === 'them' && manualPending) return false;  // you asked for it
   if (window.Question.isBackchannel(transcript)) return true;
+  // Interview: "…te voy a explicar la dinámica, ¿ya?" is not a question.
+  if (who === 'them' && !isMeeting() && window.Question.isOnlyTagQuestion(transcript)) return true;
   return who === 'me' && isEchoOfThem(transcript);
 }
 // Meeting / class notes: one line only, and none that repeats a recent note
@@ -648,9 +652,10 @@ async function suggestFromShot(shot, prompt, btn) {
   } catch (err) { r = { ok: false, error: err.message || String(err) }; }
   if (btn) btn.disabled = false;
   if (!answers.includes(a)) return; // cleared meanwhile
-  if (!r || !r.ok || !String(r.text || '').trim()) {
+  const got = String(r && r.text || '').trim();
+  if (!r || !r.ok || got.length < 3 || isNoAnswer(got)) {
     removeAnswer(a);
-    setStatus('Captura: ' + (r && r.error || 'sin respuesta'), true);
+    setStatus('Captura: ' + (r && !r.ok && r.error || 'el modelo no devolvió respuesta; pulsa 💡 Sugerir otra vez'), true);
     return;
   }
   a.text = r.text;

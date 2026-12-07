@@ -147,3 +147,16 @@ test('collapseRepeats corta bucles del STT y deja frases normales', () => {
   assert.equal(collapseRepeats('El pod es la unidad mínima'), 'El pod es la unidad mínima');
   assert.equal(collapseRepeats(''), '');
 });
+
+test('muletillas de cierre (¿cierto?, ¿ya?, ¿sí?) no cuentan como pregunta', () => {
+  const { isOnlyTagQuestion } = require('../src/renderer/question');
+  assert.ok(isOnlyTagQuestion('Y con eso ya cerramos el proceso de esta fase de evaluación psicolaboral. ¿Sí?'));
+  assert.ok(isOnlyTagQuestion('Te vas a demorar en total máximo 45 minutos en hacer ambas, ¿ya?'));
+  assert.ok(isOnlyTagQuestion('Vamos a hacer una pequeña revisión de tu trayectoria, ¿cierto?, para ponerme en contexto'));
+  // Una pregunta real con muletilla sigue siendo pregunta.
+  assert.ok(!isOnlyTagQuestion('Cuéntame un poquito cuál es este interés, ¿cierto?'));
+  assert.ok(!isOnlyTagQuestion('¿Qué representa para ti esta oportunidad?'));
+  assert.ok(!isOnlyTagQuestion('¿Tienes alguna duda antes de cerrar?'));
+  // Sin muletilla: lo decide needsAnswer / el modelo.
+  assert.ok(!isOnlyTagQuestion('Perfecto. Vamos con la siguiente competencia.'));
+});
