@@ -302,7 +302,7 @@ function renderAnswer() {
   const a = answers[view];
   el('prevAns').disabled = view <= 0;
   el('nextAns').disabled = view < 0 || view >= answers.length - 1;
-  el('ansPos').textContent = answers.length ? (view + 1) + ' / ' + answers.length : '';
+  el('ansPos').textContent = a ? (view + 1) + ' / ' + answers.length : '';
   el('ansPane').classList.toggle('generating', !!(a && !a.done));
   el('ansPane').classList.toggle('mine', !!(a && a.who === 'me'));
   if (!a) {
@@ -388,6 +388,7 @@ function isRepeatedAutoAnswer(a) {
   return window.Question.isRepeatedAnswer(a.text, previous);
 }
 function onGatewaySuggestion(who, m) {
+  if (shots.length) return;
   if (ignoredSuggestions.has(m.id)) {
     if (m.status !== 'start' && m.status !== 'delta') ignoredSuggestions.delete(m.id);
     return;
@@ -459,6 +460,7 @@ function onGatewaySuggestion(who, m) {
 // gateway; a newer phrase cancels.
 let localSeq = 0;
 async function localAnswer(b, manual) {
+  if (shots.length) return;
   const tr = b.text;
   if (!tr) return;
   const id = 'local-' + (++localSeq);
@@ -479,7 +481,7 @@ async function localAnswer(b, manual) {
     : { status: 'error', id, message: (r && r.error) || 'error' });
 }
 
-const suggestMode = (who) => (who === 'them' ? (autoAnswer ? 'auto' : 'manual') : (mineAnswers ? 'auto' : 'off'));
+const suggestMode = (who) => shots.length ? 'off' : (who === 'them' ? (autoAnswer ? 'auto' : 'manual') : (mineAnswers ? 'auto' : 'off'));
 
 // Opens a source in the call language: the voice gateway, or Deepgram
 // directly while in STT backup.
@@ -551,6 +553,7 @@ applyMineUi();
 
 // Ask for an answer now: close the phrase in progress, then request it.
 function answerNow() {
+  if (shots.length) return;
   if (!sources.them) { setStatus(isClass() ? 'Activa 🖥 para escuchar la clase' : isMeeting() ? 'Activa 🖥 para escuchar la reunión' : 'Activa 🖥 para escuchar al entrevistador', true); return; }
   conns.them.control('Finalize');
   setStatus('Pidiendo respuesta…', 'busy');
@@ -565,12 +568,12 @@ function answerNow() {
     return;
   }
   manualPending = true;
-  setTimeout(() => conns.them.control('Suggest'), 200);
+  setTimeout(() => { if (!shots.length) conns.them.control('Suggest'); }, 200);
 }
 el('answerBtn').onclick = answerNow;
 
 // --- screenshots: capture the screen, attach it to the conversation and,
-// on request, suggest an answer based on it (plus the recent transcript) ---
+// on request, answer from the latest capture ---
 let shots = []; // [{id, file, time, prompt, el}]
 let shotBusy = false;
 async function captureScreenshot() {
@@ -584,7 +587,15 @@ async function captureScreenshot() {
   el('shotBtn').disabled = false;
   if (!r || !r.ok) { setStatus('Captura: ' + (r && r.error || 'error'), true); return; }
   const shot = { id: r.id, file: r.file || '', time: new Date(r.time || Date.now()), prompt: '' };
+  const previous = shots.at(-1);
+  if (previous) previous.el.querySelectorAll('input, button').forEach((control) => { control.disabled = true; });
   shots.push(shot);
+  configureGateway(false);
+  manualPending = false;
+  el('answerBtn').setAttribute('aria-disabled', 'true');
+  answers.filter((a) => !a.done).forEach(removeAnswer);
+  view = -1;
+  renderAnswer();
   addShotBubble(shot, r.dataUrl);
   scheduleSessionLog();
   if (isCompact()) setLayout('expanded');
@@ -612,7 +623,7 @@ function addShotBubble(shot, dataUrl) {
   btn.className = 'small primary';
   btn.type = 'button';
   btn.textContent = '💡 Sugerir';
-  btn.title = 'Sugerir una respuesta en base a esta captura y a la conversación reciente';
+  btn.title = 'Sugerir una respuesta sobre esta captura';
   const go = () => { if (!btn.disabled) suggestFromShot(shot, input.value, btn); };
   btn.onclick = go;
   input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } });
@@ -628,14 +639,9 @@ function addShotBubble(shot, dataUrl) {
   scrollTx();
 }
 
-// Recent transcript as plain lines, for context next to the image.
-function recentTranscript(n) {
-  return bubbles.filter((b) => b.text).slice(-(n || 8))
-    .map((b) => whoLabel(b.who) + ': ' + b.text).join('\n');
-}
-
 let shotReqSeq = 0;
 async function suggestFromShot(shot, prompt, btn) {
+  if (shots.at(-1) !== shot) return;
   if (btn) btn.disabled = true;
   shot.prompt = String(prompt || '').trim();
   const id = 'shotreq-' + (++shotReqSeq);
@@ -648,17 +654,24 @@ async function suggestFromShot(shot, prompt, btn) {
   renderAnswer();
   let r;
   try {
-    r = await window.api.suggestScreenshot(shot.id, { prompt: shot.prompt, transcript: recentTranscript(8) }, id);
+    r = await window.api.suggestScreenshot(shot.id, { prompt: shot.prompt }, id);
   } catch (err) { r = { ok: false, error: err.message || String(err) }; }
+  if (shots.at(-1) !== shot || !answers.includes(a)) return;
   if (btn) btn.disabled = false;
-  if (!answers.includes(a)) return; // cleared meanwhile
   const got = String(r && r.text || '').trim();
-  if (!r || !r.ok || got.length < 3 || isNoAnswer(got)) {
+  if (!r || !r.ok || !got || isNoAnswer(got)) {
     removeAnswer(a);
     setStatus('Captura: ' + (r && !r.ok && r.error || 'el modelo no devolvió respuesta; pulsa 💡 Sugerir otra vez'), true);
     return;
   }
-  a.text = r.text;
+  // Detectar si es un test y agregar mensaje de confirmación
+  const textLower = got.toLowerCase();
+  const isTest = /test|psicolaboral|evaluacion|evaluación|prueba|reclutamiento|mundo laboral/.test(textLower);
+  let finalText = got;
+  if (isTest && !/estoy listo|listo para|vamos a|empecemos|analizando/.test(textLower)) {
+    finalText = '✅ **Listo para ayudarte con el test**\n\n' + got;
+  }
+  a.text = finalText;
   a.done = true;
   scheduleSessionLog();
   setStatus('Sugerencia lista');
@@ -1466,6 +1479,7 @@ async function clearAll() {
   chipsEl.replaceChildren();
   answers = []; view = -1; renderAnswer();
   shots = [];
+  el('answerBtn').removeAttribute('aria-disabled');
   events = [];
   configureGateway(true); // forget previous turns on the gateway too
   if (saved) setStatus('Log guardado: ' + saved.split(/[\\/]/).pop());
