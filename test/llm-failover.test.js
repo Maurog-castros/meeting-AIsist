@@ -80,3 +80,19 @@ test('una cancelación del usuario no prueba el respaldo', withEnv({ IAMIKO_TOKE
   await assert.rejects(llm.suggest('pregunta', {}, null, ac.signal));
   assert.equal(calls, 1);
 }));
+
+test('servicio elegido va primero; los demás quedan de respaldo', withEnv({ IAMIKO_TOKEN: 't', OPENAI_API_KEY: 'sk' }, async () => {
+  try {
+    llm.setServices({ chat: 'openai', chatModel: 'gpt-4.1-mini' });
+    assert.deepEqual(llm.chatProviders().map((p) => p.name), ['openai', 'iamiko']);
+    assert.equal(llm.chatProviders()[0].model, 'gpt-4.1-mini');
+    llm.setServices({ chat: 'custom', chatUrl: 'http://localhost:11434/v1/', chatModel: 'llama3' });
+    const [first] = llm.chatProviders();
+    assert.equal(first.name, 'custom');
+    assert.equal(first.baseUrl, 'http://localhost:11434/v1');
+    assert.deepEqual(first.auth, {}); // sin CHAT_API_KEY: servidor local sin clave
+    llm.setServices({ chat: 'custom', chatUrl: 'ftp://x', chatModel: 'm' });
+    assert.deepEqual(llm.chatProviders().map((p) => p.name).sort(), ['iamiko', 'openai']); // URL inválida: se ignora
+    assert.equal(llm.normalizeServices({ stt: 'nope', chat: 'nope' }).stt, 'iamiko');
+  } finally { llm.setServices({}); }
+}));

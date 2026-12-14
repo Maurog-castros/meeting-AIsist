@@ -69,3 +69,24 @@ test('formato, tono, STAR y muletillas: nombres en español', () => {
   assert.equal(parse('formato = texto continuo').values.responseFormat, 'full');
   assert.equal(parse('tono = gritón').warnings.length, 1);
 });
+
+test('servicios: lee y escribe stt/ia sin claves', () => {
+  const { values, warnings } = parse([
+    'stt_servicio = deepgram', 'stt_modelo = nova-3',
+    'ia_servicio = personalizado', 'ia_url = https://api.groq.com/openai/v1', 'ia_modelo = llama-3.3-70b',
+  ].join('\n'));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(values.services, { stt: 'deepgram', sttModel: 'nova-3', chat: 'custom', chatUrl: 'https://api.groq.com/openai/v1', chatModel: 'llama-3.3-70b' });
+  const text = serialize({ services: { stt: 'custom', sttUrl: 'wss://x/v1/listen', sttModel: '', chat: 'openai', chatUrl: '', chatModel: 'gpt-4o-mini' } });
+  assert.match(text, /^stt_servicio = personalizado$/m);
+  assert.match(text, /^stt_url = wss:\/\/x\/v1\/listen$/m);
+  assert.match(text, /^ia_servicio = openai$/m);
+  assert.doesNotMatch(text, /API_KEY/);
+  assert.deepEqual(parse(text).values.services.chat, 'openai');
+});
+
+test('servicios: valor inválido avisa', () => {
+  const { values, warnings } = parse('stt_servicio = openai\nia_servicio = deepgram');
+  assert.equal(values.services, undefined);
+  assert.equal(warnings.length, 2);
+});

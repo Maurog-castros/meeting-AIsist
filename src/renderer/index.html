@@ -172,6 +172,17 @@
         border-radius:8px; padding:6px 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; }
   #logDirMsg.err, #confFileMsg.err, #keysMsg.err, #accountMsg.err { color:#ff8a8a; }
   #keysMsg.ok { color:var(--ok); }
+  .svc-fields { display:flex; flex-direction:column; gap:6px; width:100%; }
+  .svc-fields[hidden] { display:none; }
+  .format-options .svc-fields label { display:flex; flex-direction:column; align-items:stretch; text-align:left; gap:3px; font-size:11.5px; color:var(--mut); cursor:default; }
+  .format-options .svc-fields label[hidden] { display:none; }
+  .svc-block .format-options > label { align-self:flex-start; }
+  .svc-block + .svc-block { margin-top:8px; }
+  .svc-block .format-options { flex-direction:column; gap:8px; }
+  #servicesMsg.err { color:#ff8a8a; }
+  #servicesMsg.ok { color:var(--ok); }
+  #ctxPanel input[type="password"], #ctxPanel input[type="url"] { width:100%; background:var(--card); color:var(--fg);
+    border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:12px; font-family:inherit; }
   #ctxPanel textarea, #ctxPanel input[type="text"] { width:100%; resize:vertical; background:var(--card); color:var(--fg);
     border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12px; line-height:1.45; font-family:inherit; }
   #ctxPanel textarea:hover, #ctxPanel input[type="number"]:hover, #ctxPanel input[type="text"]:hover { border-color:var(--line-strong); }
@@ -538,6 +549,60 @@
             <output id="transparencyValue" for="transparency">0%</output>
           </div>
           <span id="transparencyHint" class="hint-text">0% = opaca · 90% = casi transparente. Se aplica al instante.</span>
+        </section>
+        <section class="ctx-section" aria-labelledby="servicesLabel">
+          <span class="field" id="servicesLabel" style="font-size:11.5px;font-weight:600">Servicios</span>
+          <div class="svc-block">
+            <fieldset class="format-options">
+              <legend>Transcripción (voz a texto)</legend>
+              <label for="sttService">
+                Servicio
+                <select id="sttService" aria-describedby="sttServiceHint">
+                  <option value="iamiko">iamiko (recomendado)</option>
+                  <option value="deepgram">Deepgram directo</option>
+                  <option value="custom">Otro compatible con Deepgram</option>
+                </select>
+              </label>
+              <span id="sttServiceHint" class="hint-text"></span>
+              <div id="sttFields" class="svc-fields" hidden>
+                <label id="sttUrlRow" for="sttUrl">URL WebSocket
+                  <input id="sttUrl" type="url" maxlength="300" autocomplete="off" spellcheck="false" placeholder="wss://servidor/v1/listen" />
+                </label>
+                <label for="sttModelInput">Modelo <span class="hint-text">(vacío = nova-2)</span>
+                  <input id="sttModelInput" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="nova-2" />
+                </label>
+                <label for="sttApiKey">Clave de API
+                  <input id="sttApiKey" type="password" maxlength="400" autocomplete="off" spellcheck="false" />
+                </label>
+              </div>
+            </fieldset>
+          </div>
+          <div class="svc-block">
+            <fieldset class="format-options">
+              <legend>Respuestas sugeridas</legend>
+              <label for="chatService">
+                Servicio
+                <select id="chatService" aria-describedby="chatServiceHint">
+                  <option value="iamiko">iamiko (recomendado)</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="custom">Otro compatible con OpenAI</option>
+                </select>
+              </label>
+              <span id="chatServiceHint" class="hint-text"></span>
+              <div id="chatFields" class="svc-fields" hidden>
+                <label id="chatUrlRow" for="chatUrl">URL base <span class="hint-text">(la que termina en /v1)</span>
+                  <input id="chatUrl" type="url" maxlength="300" autocomplete="off" spellcheck="false" placeholder="https://servidor/v1" />
+                </label>
+                <label for="chatModelInput">Modelo
+                  <input id="chatModelInput" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="gpt-4o-mini" />
+                </label>
+                <label for="chatApiKey">Clave de API
+                  <input id="chatApiKey" type="password" maxlength="400" autocomplete="off" spellcheck="false" />
+                </label>
+              </div>
+            </fieldset>
+          </div>
+          <span id="servicesMsg" class="hint-text" role="status"></span>
         </section>
         <section class="ctx-section">
           <span class="field" id="accountLabel" style="font-size:11.5px;font-weight:600">Cuenta</span>

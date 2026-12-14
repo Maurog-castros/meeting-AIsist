@@ -84,9 +84,40 @@ function loadEnvFile(p, override) {
     }
   } catch (e) { console.log('[env]', p, e.message); }
 }
+// Keys the user types in ⚙ Configuración > Servicios (Deepgram, OpenAI, other
+// STT / chat APIs). Kept apart from claves.env, which «Iniciar sesión»
+// rewrites and «Cerrar sesión» deletes; they win over both files.
+const SERVICE_KEYS_NAME = 'claves-servicios.env';
+const SERVICE_KEYS = ['DEEPGRAM_API_KEY', 'STT_API_KEY', 'OPENAI_API_KEY', 'CHAT_API_KEY'];
+function serviceKeysFile() { return path.join(app.getPath('documents'), APP_NAME, SERVICE_KEYS_NAME); }
+function applyServiceKeys() {
+  let keys = {};
+  try { keys = parseEnv(fs.readFileSync(serviceKeysFile(), 'utf8')); } catch (_) {}
+  for (const k of SERVICE_KEYS) if (keys[k]) process.env[k] = keys[k];
+}
+// changes: { KEY: 'value' } sets a key, { KEY: '' } removes it.
+function saveServiceKeys(changes) {
+  const file = serviceKeysFile();
+  let keys = {};
+  try { keys = parseEnv(fs.readFileSync(file, 'utf8')); } catch (_) {}
+  let changed = false;
+  for (const k of SERVICE_KEYS) {
+    if (!changes || !(k in changes)) continue;
+    const v = String(changes[k] || '').replace(/[\r\n\s]+/g, '').slice(0, 400);
+    if (v) { keys[k] = v; process.env[k] = v; } else if (keys[k]) { delete keys[k]; delete process.env[k]; } else continue;
+    changed = true;
+  }
+  if (!changed) return;
+  const text = ['# claves-servicios.env · meeting-AIsist', '# Claves de API escritas en ⚙ Configuración > Servicios. No compartas este archivo.']
+    .concat(SERVICE_KEYS.filter((k) => keys[k]).map((k) => `${k}=${keys[k]}`)).join('\n') + '\n';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text, 'utf8');
+  loadEnv(); // a removed key falls back to claves.env / .env, if they have it
+}
 function loadEnv() {
   loadEnvFile(keysFile(), false);
   loadEnvFile(path.join(__dirname, '..', '.env'), false);
+  applyServiceKeys();
 }
 loadEnv();
 
@@ -129,6 +160,7 @@ let context = {
   shareInterfaceVisible: false,
   transparency: 0,        // window transparency in % (0 = opaque … 90 = almost invisible)
   logDir: '',             // custom transcripts folder ('' = default location)
+  services: Object.assign({}, llm.DEFAULT_SERVICES), // STT + answers providers (⚙ Servicios)
 };
 const MAX_TRANSPARENCY = 90;
 function normalizeTransparency(v) {
@@ -207,6 +239,7 @@ function normalizeContext() {
   context.account = typeof context.account === 'string' ? context.account.trim().slice(0, 200) : '';
   context.transparency = normalizeTransparency(context.transparency);
   context.logDir = typeof context.logDir === 'string' ? context.logDir : '';
+  context.services = llm.setServices(context.services);
 }
 function saveContextToDisk() {
   const file = confFile();
@@ -629,6 +662,7 @@ ipcMain.handle('import-keys', async () => {
     fs.writeFileSync(keysFile(), text, 'utf8');
   } catch (e) { return Object.assign({ ok: false, error: e.message }, keysInfo()); }
   loadEnvFile(keysFile(), true);
+  applyServiceKeys();
   setTimeout(() => { if (win && !win.isDestroyed()) win.reload(); }, 600);
   return Object.assign({ ok: true }, keysInfo());
 });
@@ -658,6 +692,7 @@ ipcMain.handle('account-login', async () => {
       fs.mkdirSync(path.dirname(keysFile()), { recursive: true });
       fs.writeFileSync(keysFile(), desktopAuth.envFileText(env, data.email), 'utf8');
       loadEnvFile(keysFile(), true);
+      applyServiceKeys();
     } catch (err) {
       return Object.assign({ ok: false, error: 'no se pudieron guardar las claves: ' + err.message }, accountInfo());
     }
@@ -686,6 +721,7 @@ ipcMain.handle('account-logout', () => {
 
 ipcMain.handle('config', () => {
   const c = llm.cfg();
+  const s = llm.getServices();
   return {
     hasKey: c.hasKey,
     chatModel: c.chatModel,
@@ -693,8 +729,15 @@ ipcMain.handle('config', () => {
     sttUrl: c.sttUrl,
     sttKey: c.sttKey,
     sttModel: c.sttModel,
-    // Deepgram directly: STT backup when the voice gateway is down.
+    // Deepgram directly: chosen in Servicios, or STT backup when the voice
+    // gateway is down.
     dgKey: process.env.DEEPGRAM_API_KEY || '',
+    services: s,
+    // Other Deepgram-compatible STT (Servicios > personalizado).
+    customSttKey: process.env.STT_API_KEY || '',
+    // Which service keys exist (values are not shown in the form).
+    serviceKeys: Object.fromEntries(SERVICE_KEYS.map((k) => [k, !!process.env[k]])),
+    serviceKeysPath: serviceKeysFile(),
   };
 });
 
@@ -1100,7 +1143,10 @@ ipcMain.handle('save-context', (_e, data) => {
     // Applied immediately by their own controls; keep them as they are.
     transparency: context.transparency,
     logDir: context.logDir,
+    services: llm.setServices(data && data.services ? data.services : context.services),
   };
+  let keysError = '';
+  try { saveServiceKeys(data && data.serviceKeys); } catch (e) { keysError = e.message; }
   saveContextToDisk();
   applyShareVisibility();
   return {
@@ -1114,6 +1160,8 @@ ipcMain.handle('save-context', (_e, data) => {
     responseStar: context.responseStar,
     responseFiller: context.responseFiller,
     shareInterfaceVisible: context.shareInterfaceVisible,
+    services: context.services,
+    keysError,
   };
 });
 

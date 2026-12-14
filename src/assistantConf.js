@@ -39,6 +39,12 @@ const FORMAT_OUT = { full: 'guion', script: 'guion + viñetas', bullets: 'viñet
 const TONE_IN = { simple: 'simple', formal: 'professional', profesional: 'professional', tecnico: 'technical', cercano: 'friendly' };
 const TONE_OUT = { simple: 'simple', professional: 'formal', technical: 'tecnico', friendly: 'cercano' };
 
+// Servicios: stt_servicio = iamiko | deepgram | personalizado,
+// ia_servicio = iamiko | openai | personalizado (keys go in claves-servicios.env).
+const SERVICE_IN = { iamiko: 'iamiko', deepgram: 'deepgram', openai: 'openai', personalizado: 'custom', custom: 'custom', otro: 'custom' };
+const SERVICE_OUT = { iamiko: 'iamiko', deepgram: 'deepgram', openai: 'openai', custom: 'personalizado' };
+const svc = (out) => (out.services = out.services || {});
+
 const YES = /^(si|sí|true|1|yes|on)$/i;
 const NO = /^(no|false|0|off)$/i;
 
@@ -103,6 +109,17 @@ function parseKey(out, warnings, key, value, lineNo) {
       break;
     case 'transparencia': out.transparency = v; break;
     case 'carpeta_transcripciones': out.logDir = v; break;
+    case 'stt_servicio':
+    case 'ia_servicio': {
+      const s = SERVICE_IN[strip(v)];
+      if (s && (k === 'ia_servicio' ? s !== 'deepgram' : s !== 'openai')) svc(out)[k === 'ia_servicio' ? 'chat' : 'stt'] = s;
+      else warnings.push(`línea ${lineNo}: servicio desconocido "${v}" en ${k}`);
+      break;
+    }
+    case 'stt_url': svc(out).sttUrl = v; break;
+    case 'stt_modelo': svc(out).sttModel = v; break;
+    case 'ia_url': svc(out).chatUrl = v; break;
+    case 'ia_modelo': svc(out).chatModel = v; break;
     default: warnings.push(`línea ${lineNo}: clave desconocida "${key.trim()}"`);
   }
 }
@@ -163,8 +180,19 @@ function serialize(ctx) {
     `mostrar_en_pantalla_compartida = ${c.shareInterfaceVisible === true ? 'si' : 'no'}`,
     `transparencia = ${one(c.transparency || 0)}`,
     `carpeta_transcripciones = ${one(c.logDir)}`,
-    '',
   ];
+  const s = c.services || {};
+  lines.push(
+    '# Servicios: stt_servicio = iamiko | deepgram | personalizado · ia_servicio = iamiko | openai | personalizado.',
+    '# Las claves de API no van aquí: se guardan en claves-servicios.env al guardar en ⚙ Configuración.',
+    `stt_servicio = ${SERVICE_OUT[s.stt] || 'iamiko'}`,
+    `stt_url = ${one(s.sttUrl)}`,
+    `stt_modelo = ${one(s.sttModel)}`,
+    `ia_servicio = ${SERVICE_OUT[s.chat] || 'iamiko'}`,
+    `ia_url = ${one(s.chatUrl)}`,
+    `ia_modelo = ${one(s.chatModel)}`,
+    '',
+  );
   for (const [name, key] of Object.entries(SECTIONS)) lines.push(...block(name, c[key]));
   for (const d of Array.isArray(c.meetingDocuments) ? c.meetingDocuments : []) {
     const name = one(d && d.name).replace(/[\]:]/g, ' ').trim() || 'Documento';

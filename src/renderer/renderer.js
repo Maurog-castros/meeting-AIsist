@@ -30,6 +30,43 @@ let dgKey = '';
 // come from the local LLM call (iamiko chat, or OpenAI as its own backup).
 const STT_BACKUP_AFTER = 2; // failed (re)connects in a row before switching
 const sttBackup = { them: false, me: false };
+// ⚙ Configuración > Servicios. stt: 'iamiko' (voice gateway, which also writes
+// the answers) | 'deepgram' | 'custom' (Deepgram-compatible WebSocket).
+// chat: 'iamiko' | 'openai' | 'custom'. Anything but iamiko + iamiko answers
+// with the local LLM call (main process), like the STT backup does.
+let services = { stt: 'iamiko', sttUrl: '', sttModel: '', chat: 'iamiko', chatUrl: '', chatModel: '' };
+let customSttKey = '';
+const SERVICE_NAMES = { iamiko: 'iamiko', deepgram: 'Deepgram', openai: 'OpenAI', custom: 'servicio personalizado' };
+const sttViaGateway = (who) => services.stt === 'iamiko' && !sttBackup[who];
+// How each open connection was opened: Servicios may change while it runs,
+// and the gateway's Configure must never reach Deepgram (it closes on it).
+const connGateway = { them: false, me: false };
+const localAnswers = (who) => !connGateway[who] || services.chat !== 'iamiko';
+// Where a source connects when it is not the voice gateway.
+function directStt() {
+  if (services.stt === 'custom') return { url: services.sttUrl, key: customSttKey, model: services.sttModel || 'nova-2', name: 'STT personalizado' };
+  return { url: DG_LISTEN_URL, key: dgKey, model: (services.stt === 'deepgram' && services.sttModel) || 'nova-2', name: 'Deepgram directo' };
+}
+// Missing key/URL for the chosen STT service ('' when it can connect).
+function sttMissing() {
+  if (services.stt === 'deepgram') return dgKey ? '' : 'Falta la clave de Deepgram: ⚙ Configuración > Servicios';
+  if (services.stt === 'custom') {
+    if (!services.sttUrl) return 'Falta la URL del STT personalizado: ⚙ Configuración > Servicios';
+    return customSttKey ? '' : 'Falta la clave del STT personalizado: ⚙ Configuración > Servicios';
+  }
+  return sttKey || dgKey ? '' : 'Falta STT_TOKEN: ⚙ Configuración > Cargar archivo de claves';
+}
+async function loadServiceConfig() {
+  const c = await window.api.config();
+  sttLang = c.sttLang || 'es';
+  sttUrl = c.sttUrl || '';
+  sttKey = c.sttKey || '';
+  sttModel = c.sttModel || 'nova-2';
+  dgKey = c.dgKey || '';
+  customSttKey = c.customSttKey || '';
+  if (c.services) services = Object.assign(services, c.services);
+  return c;
+}
 const sttFails = { them: 0, me: 0 };
 let llmProviderSeen = '';
 let callLang = 'es';
@@ -218,7 +255,7 @@ function setInterim(who, text) {
 function closeBubble(who) {
   const b = openBubble[who];
   openBubble[who] = null;
-  if (b && who === 'them' && sttBackup.them && autoAnswer && sources.them) localAnswer(b, false);
+  if (b && who === 'them' && localAnswers('them') && autoAnswer && sources.them) localAnswer(b, false);
 }
 
 // bubble: the phrase that was answered (local answers); else the latest one.
@@ -472,7 +509,9 @@ async function localAnswer(b, manual) {
   let r;
   try { r = await window.api.suggest(recent || tr); } catch (err) { r = { ok: false, error: err.message || String(err) }; }
   if (r && r.provider && r.provider !== llmProviderSeen) {
-    if (llmProviderSeen || r.provider !== 'iamiko') logEvent('Respuestas con ' + (r.provider === 'openai' ? 'OpenAI (respaldo)' : r.provider));
+    if (llmProviderSeen || r.provider !== 'iamiko') {
+      logEvent('Respuestas con ' + (SERVICE_NAMES[r.provider] || r.provider) + (r.provider !== services.chat ? ' (respaldo)' : ''));
+    }
     llmProviderSeen = r.provider;
   }
   if (!answers.some((a) => a.id === id && !a.done)) return; // cancelled meanwhile
@@ -481,16 +520,20 @@ async function localAnswer(b, manual) {
     : { status: 'error', id, message: (r && r.error) || 'error' });
 }
 
-const suggestMode = (who) => shots.length ? 'off' : (who === 'them' ? (autoAnswer ? 'auto' : 'manual') : (mineAnswers ? 'auto' : 'off'));
+const suggestMode = (who) => (shots.length || localAnswers(who)) ? 'off'
+  : (who === 'them' ? (autoAnswer ? 'auto' : 'manual') : (mineAnswers ? 'auto' : 'off'));
 
-// Opens a source in the call language: the voice gateway, or Deepgram
-// directly while in STT backup.
+// Opens a source in the call language: the voice gateway, or the STT service
+// picked in Servicios (Deepgram / personalizado), or Deepgram directly while
+// in STT backup.
 function openConn(who) {
-  if (sttBackup[who]) conns[who].open(DG_LISTEN_URL, dgKey, 'nova-2', liveLang(), 'off');
-  else conns[who].open(sttUrl, sttKey, sttModel, liveLang(), suggestMode(who));
+  connGateway[who] = sttViaGateway(who);
+  if (connGateway[who]) { conns[who].open(sttUrl, sttKey, sttModel, liveLang(), suggestMode(who)); return; }
+  const d = directStt();
+  conns[who].open(d.url, d.key, d.model, liveLang(), 'off');
 }
 function switchToSttBackup(who) {
-  if (sttBackup[who] || !dgKey || !sources[who]) return;
+  if (services.stt !== 'iamiko' || sttBackup[who] || !dgKey || !sources[who]) return;
   sttBackup[who] = true;
   const name = who === 'me' ? 'micrófono' : 'entrevistador';
   logEvent('Servidor STT sin respuesta (' + name + '): respaldo con Deepgram directo');
@@ -501,7 +544,7 @@ function switchToSttBackup(who) {
 // Sends rules + CV/JD to one connection (or both when who is omitted).
 async function configureGateway(resetHistory, who) {
   // Deepgram (STT backup) only understands its own messages.
-  const list = (who ? [who] : ['them', 'me']).filter((w) => !sttBackup[w]);
+  const list = (who ? [who] : ['them', 'me']).filter((w) => connGateway[w]);
   await Promise.all(list.map(async (w) => {
     const g = await window.api.gatewayConfig(resetHistory, w === 'me' ? 'candidate' : 'interviewer');
     responseChars = g.responseChars || responseChars;
@@ -557,7 +600,7 @@ function answerNow() {
   if (!sources.them) { setStatus(isClass() ? 'Activa 🖥 para escuchar la clase' : isMeeting() ? 'Activa 🖥 para escuchar la reunión' : 'Activa 🖥 para escuchar al entrevistador', true); return; }
   conns.them.control('Finalize');
   setStatus('Pidiendo respuesta…', 'busy');
-  if (sttBackup.them) {
+  if (localAnswers('them')) {
     // Answer the latest interviewer phrase once Finalize has flushed it.
     setTimeout(() => {
       const b = [...bubbles].reverse().find((x) => x.who === 'them');
@@ -751,7 +794,7 @@ function wireConn(who) {
     if (state === 'reconnecting') {
       // Gateway down: after a few failed attempts, use Deepgram directly.
       // Deferred so the connection finishes scheduling its own retry first.
-      if (++sttFails[who] >= STT_BACKUP_AFTER && !sttBackup[who] && dgKey) {
+      if (++sttFails[who] >= STT_BACKUP_AFTER && services.stt === 'iamiko' && !sttBackup[who] && dgKey) {
         dropInterim(who);
         closeBubble(who);
         answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
@@ -777,9 +820,10 @@ function setSourceUi(who, on) {
 }
 
 async function startSource(who) {
-  if (!sttKey && !dgKey) { setStatus('Falta STT_TOKEN: ⚙ Configuración > Cargar archivo de claves', true); return; }
+  const missingStt = sttMissing();
+  if (missingStt) { setStatus(missingStt, true); return; }
   // Each start tries the voice gateway again; without its token, Deepgram directly.
-  sttBackup[who] = !sttKey;
+  sttBackup[who] = services.stt === 'iamiko' && !sttKey;
   sttFails[who] = 0;
   let stream = null;
   try {
@@ -813,7 +857,9 @@ async function startSource(who) {
     await configureGateway(true, who);
     setSourceUi(who, true);
     updateRunning();
-    setStatus(sttBackup[who] ? 'Respaldo STT: Deepgram directo' : who === 'them' ? idleStatus() : 'Micrófono activo');
+    setStatus(sttBackup[who] ? 'Respaldo STT: Deepgram directo'
+      : !connGateway[who] ? 'Transcripción: ' + directStt().name + (who === 'me' ? ' (micrófono)' : '')
+      : who === 'them' ? idleStatus() : 'Micrófono activo');
   } catch (err) {
     console.error('[cap] start error', who, err.message || err);
     try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
@@ -1738,6 +1784,76 @@ el('logDirReset').onclick = async () => {
   const r = await window.api.resetLogDir();
   showLogDir(r, '✓ Volviste a la ubicación predeterminada.');
 };
+// --- Servicios: STT and answer providers; keys go to claves-servicios.env ---
+const STT_KEY_NAME = { deepgram: 'DEEPGRAM_API_KEY', custom: 'STT_API_KEY' };
+const CHAT_KEY_NAME = { openai: 'OPENAI_API_KEY', custom: 'CHAT_API_KEY' };
+const STT_HINTS = {
+  iamiko: 'El servidor de voz de iamiko transcribe y, con respuestas iamiko, también escribe las sugerencias. Si se cae, pasa a Deepgram directo cuando hay clave de Deepgram.',
+  deepgram: 'Transcribe con tu cuenta de Deepgram (console.deepgram.com). Las sugerencias las escribe el servicio de respuestas elegido abajo.',
+  custom: 'Cualquier servidor con la API de streaming de Deepgram (WebSocket). La clave se envía igual que a Deepgram.',
+};
+const CHAT_HINTS = {
+  iamiko: 'Con transcripción iamiko, las escribe el mismo servidor de voz; con otra transcripción, el chat de iamiko.',
+  openai: 'Usa tu clave de OpenAI (platform.openai.com). Si falla, responde iamiko como respaldo.',
+  custom: 'Cualquier API compatible con OpenAI /chat/completions (OpenRouter, Groq, Ollama, LM Studio…). La clave es opcional en servidores locales.',
+};
+let serviceKeysPresent = {};
+function keyPlaceholder(name) {
+  return serviceKeysPresent[name] ? 'Guardada · déjala vacía para mantenerla' : 'Pega aquí tu clave';
+}
+function syncServiceFields() {
+  const stt = el('sttService').value;
+  const chat = el('chatService').value;
+  el('sttServiceHint').textContent = STT_HINTS[stt];
+  el('chatServiceHint').textContent = CHAT_HINTS[chat];
+  el('sttFields').hidden = stt === 'iamiko';
+  el('sttUrlRow').hidden = stt !== 'custom';
+  el('chatFields').hidden = chat === 'iamiko';
+  el('chatUrlRow').hidden = chat !== 'custom';
+  if (STT_KEY_NAME[stt]) el('sttApiKey').placeholder = keyPlaceholder(STT_KEY_NAME[stt]);
+  if (CHAT_KEY_NAME[chat]) el('chatApiKey').placeholder = keyPlaceholder(CHAT_KEY_NAME[chat]);
+  el('chatModelInput').placeholder = chat === 'openai' ? 'gpt-4o-mini' : 'nombre del modelo';
+}
+el('sttService').addEventListener('change', syncServiceFields);
+el('chatService').addEventListener('change', syncServiceFields);
+async function showServices() {
+  const c = await loadServiceConfig();
+  serviceKeysPresent = c.serviceKeys || {};
+  el('sttService').value = services.stt;
+  el('sttUrl').value = services.sttUrl || '';
+  el('sttModelInput').value = services.sttModel || '';
+  el('chatService').value = services.chat;
+  el('chatUrl').value = services.chatUrl || '';
+  el('chatModelInput').value = services.chatModel || '';
+  el('sttApiKey').value = '';
+  el('chatApiKey').value = '';
+  el('servicesMsg').className = 'hint-text';
+  el('servicesMsg').textContent = c.serviceKeysPath ? 'Las claves se guardan en ' + c.serviceKeysPath + '.' : '';
+  syncServiceFields();
+}
+// Form -> { services, serviceKeys } or { error } (and focuses the bad field).
+function readServicesForm() {
+  const stt = el('sttService').value;
+  const chat = el('chatService').value;
+  const s = {
+    stt, sttUrl: el('sttUrl').value.trim(), sttModel: el('sttModelInput').value.trim(),
+    chat, chatUrl: el('chatUrl').value.trim(), chatModel: el('chatModelInput').value.trim(),
+  };
+  const keys = {};
+  const sttKeyIn = el('sttApiKey').value.trim();
+  const chatKeyIn = el('chatApiKey').value.trim();
+  if (STT_KEY_NAME[stt] && sttKeyIn) keys[STT_KEY_NAME[stt]] = sttKeyIn;
+  if (CHAT_KEY_NAME[chat] && chatKeyIn) keys[CHAT_KEY_NAME[chat]] = chatKeyIn;
+  const has = (name) => !!keys[name] || !!serviceKeysPresent[name];
+  const fail = (id, error) => { el(id).focus(); return { error }; };
+  if (stt === 'custom' && !/^wss?:\/\/\S+$/i.test(s.sttUrl)) return fail('sttUrl', 'La URL del STT debe empezar con wss:// (o ws://).');
+  if (stt !== 'iamiko' && !has(STT_KEY_NAME[stt])) return fail('sttApiKey', 'Falta la clave de API de la transcripción.');
+  if (chat === 'custom' && !/^https?:\/\/\S+$/i.test(s.chatUrl)) return fail('chatUrl', 'La URL de respuestas debe empezar con https:// (o http://).');
+  if (chat === 'custom' && !s.chatModel) return fail('chatModelInput', 'Indica el modelo del servicio de respuestas.');
+  if (chat === 'openai' && !has('OPENAI_API_KEY')) return fail('chatApiKey', 'Falta la clave de API de OpenAI.');
+  return { services: s, serviceKeys: keys };
+}
+
 el('settings').onclick = async () => {
   if (isCompact()) setLayout('expanded'); // the panel needs the full window
   const c = await window.api.getContext();
@@ -1765,6 +1881,7 @@ el('settings').onclick = async () => {
   showTransparency(Number(c.transparency) || 0);
   showConfInfo(await window.api.confInfo());
   showKeysInfo(await window.api.keysInfo());
+  await showServices();
   showAccount(await window.api.accountInfo());
   showLogDir(await window.api.logDirInfo(),
     'Se crea una carpeta «transcripciones» dentro de la que elijas. La sesión en curso sigue en su carpeta actual.');
@@ -1797,7 +1914,18 @@ el('ctxSave').onclick = async () => {
   const charsInput = el('responseChars');
   instructionsDraft[appMode] = el('responseInstructions').value;
   if (!charsInput.checkValidity()) { charsInput.reportValidity(); return; }
+  const svc = readServicesForm();
+  if (svc.error) {
+    el('servicesMsg').className = 'hint-text err';
+    el('servicesMsg').textContent = svc.error;
+    el('ctxInfo').className = 'err';
+    el('ctxInfo').textContent = 'Revisa Servicios.';
+    return;
+  }
+  const prevServices = JSON.stringify(services);
   const r = await window.api.saveContext({
+    services: svc.services,
+    serviceKeys: svc.serviceKeys,
     meetingContext: el('meetingContext').value,
     userName: el('userName').value,
     meetingDocuments,
@@ -1814,6 +1942,8 @@ el('ctxSave').onclick = async () => {
     shareInterfaceVisible: el('shareInterfaceVisible').checked,
   });
   if (r && r.ok) applyCaptureUi(r.shareInterfaceVisible === true);
+  if (r && r.ok) await loadServiceConfig();
+  const servicesChanged = !!(r && r.ok) && (JSON.stringify(services) !== prevServices || Object.keys(svc.serviceKeys).length > 0);
   // New CV/JD/rules apply now; reset the gateway's turn history (last 6 Q&A),
   // otherwise old answers keep leaking the previous context.
   if (r && r.ok) configureGateway(true);
@@ -1824,7 +1954,12 @@ el('ctxSave').onclick = async () => {
   }
   const formatLabel = { full: 'guion completo', script: 'guion + viñetas', bullets: 'viñetas' }[r.responseFormat] || 'viñetas';
   el('ctxInfo').className = 'ok';
-  el('ctxInfo').textContent = isMeeting() ? '✓ Guardado' : '✓ Guardado · ' + r.responseChars + ' caracteres · ' + formatLabel;
+  el('ctxInfo').textContent = (isMeeting() ? '✓ Guardado' : '✓ Guardado · ' + r.responseChars + ' caracteres · ' + formatLabel)
+    + (r.keysError ? ' · claves no guardadas: ' + r.keysError : '');
+  if (servicesChanged) {
+    logEvent('Servicios: transcripción ' + SERVICE_NAMES[services.stt] + ' · respuestas ' + SERVICE_NAMES[services.chat]);
+    if (running) setStatus('Servicios guardados: se aplican al volver a activar 🖥 / 🎙', 'busy');
+  }
   if (!running && !statusEl.classList.contains('err')) setStatus('Listo — pulsa 🖥 para escuchar');
   setTimeout(closeCtxPanel, 700);
 };
@@ -1912,7 +2047,8 @@ function practiceOnBlock(m) {
 }
 
 async function startPracticeMic() {
-  if (!sttKey) { setPracticeStatus('Falta STT_TOKEN.', true); return; }
+  const missingStt = sttMissing();
+  if (missingStt) { setPracticeStatus(missingStt, true); return; }
   try {
     practiceCommitted = '';
     practiceInterim = '';
@@ -1929,7 +2065,8 @@ async function startPracticeMic() {
     window.DG.onUtterance = null;
     window.DG.onSuggestion = null;
     window.DG.onStatus = (message, error) => setPracticeStatus(message, error);
-    window.DG.open(sttUrl, sttKey, sttModel, sttLang, 'off');
+    if (services.stt === 'iamiko' && sttKey) window.DG.open(sttUrl, sttKey, sttModel, sttLang, 'off');
+    else { const d = directStt(); window.DG.open(d.url, d.key, d.model, sttLang, 'off'); }
 
     practiceCtx = new AudioContext({ sampleRate: SR });
     await practiceCtx.audioWorklet.addModule('recorder-worklet.js');
@@ -2130,16 +2267,11 @@ el('practiceAgain').onclick = () => {
 };
 
 (async function init() {
-  const c = await window.api.config();
-  sttLang = c.sttLang || 'es';
-  sttUrl = c.sttUrl || '';
-  sttKey = c.sttKey || '';
-  sttModel = c.sttModel || 'nova-2';
-  dgKey = c.dgKey || '';
+  const c = await loadServiceConfig();
   responseChars = (await window.api.gatewayConfig(false)).responseChars || responseChars;
   const missing = [];
-  if (!c.hasKey) missing.push('IAMIKO_TOKEN');
-  if (!sttKey) missing.push('STT_TOKEN');
+  if (!c.hasKey) missing.push(services.chat === 'iamiko' ? 'IAMIKO_TOKEN' : 'clave de ' + SERVICE_NAMES[services.chat]);
+  if (services.stt === 'iamiko' ? !sttKey : sttMissing()) missing.push(services.stt === 'iamiko' ? 'STT_TOKEN' : 'clave de ' + directStt().name);
   const ctx = await window.api.getContext();
   appMode = APP_MODES.includes(ctx.mode) ? ctx.mode : 'interview';
   loadMineAnswers();
@@ -2150,5 +2282,5 @@ el('practiceAgain').onclick = () => {
   else if (isMeeting()) setStatus('Modo reunión — pulsa 🖥 o 🎙 para escuchar');
   else if (!(ctx.cv || ctx.jd)) setStatus('Añade tu CV y el cargo en ⚙ Configuración, luego pulsa 🖥');
   else setStatus('Listo — pulsa 🖥 para escuchar');
-  console.log('[app] ready | stt', sttUrl, !!sttKey, sttModel, '| chat', c.chatModel, '| lang', sttLang, '| cv', (ctx.cv || '').length, 'jd', (ctx.jd || '').length);
+  console.log('[app] ready | stt', services.stt, services.stt === 'iamiko' ? sttUrl : directStt().url, '| chat', services.chat, c.chatModel, '| lang', sttLang, '| cv', (ctx.cv || '').length, 'jd', (ctx.jd || '').length);
 })();

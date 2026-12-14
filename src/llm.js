@@ -184,18 +184,54 @@ function englishRules(context, kind) {
     '- El resto de las reglas (formato, límite de caracteres, "—", "[tu dato]") se mantienen; en inglés "[tu dato]" se escribe "[your info]".'];
 }
 
+// Services picked in ⚙ Configuración > Servicios (asistente.conf), set by
+// main.js. Keys stay in the environment (claves.env / claves-servicios.env).
+//   stt:  'iamiko' (voice gateway, also answers) | 'deepgram' | 'custom'
+//   chat: 'iamiko' | 'openai' | 'custom' (any OpenAI-compatible /chat/completions)
+const STT_SERVICES = ['iamiko', 'deepgram', 'custom'];
+const CHAT_SERVICES = ['iamiko', 'openai', 'custom'];
+const DEFAULT_SERVICES = { stt: 'iamiko', sttUrl: '', sttModel: '', chat: 'iamiko', chatUrl: '', chatModel: '' };
+let services = Object.assign({}, DEFAULT_SERVICES);
+
+function cleanUrl(value, schemes) {
+  const v = String(value || '').trim().replace(/\/+$/, '');
+  return schemes.test(v) && !/\s/.test(v) ? v.slice(0, 300) : '';
+}
+const cleanModel = (value) => String(value || '').trim().replace(/[^\w.:/@+-]/g, '').slice(0, 100);
+
+function normalizeServices(value) {
+  const v = value || {};
+  return {
+    stt: STT_SERVICES.includes(v.stt) ? v.stt : 'iamiko',
+    sttUrl: cleanUrl(v.sttUrl, /^wss?:\/\//i),
+    sttModel: cleanModel(v.sttModel),
+    chat: CHAT_SERVICES.includes(v.chat) ? v.chat : 'iamiko',
+    chatUrl: cleanUrl(v.chatUrl, /^https?:\/\//i),
+    chatModel: cleanModel(v.chatModel),
+  };
+}
+function setServices(value) { services = normalizeServices(value); return services; }
+function getServices() { return Object.assign({}, services); }
+
 function cfg() {
   const baseUrl = (process.env.IAMIKO_BASE_URL || 'https://ia.iamiko.cl/vscode/v1').replace(/\/+$/, '');
   const token = process.env.IAMIKO_TOKEN || '';
   const openaiKey = process.env.OPENAI_API_KEY || '';
+  const customChat = services.chat === 'custom' && services.chatUrl;
   return {
     baseUrl,
     token,
-    hasKey: !!(token || openaiKey),
-    // Backup chat provider: used when the iamiko gateway fails or has no token.
+    hasKey: !!(token || openaiKey || customChat),
+    chatService: services.chat,
+    // OpenAI: chosen in Servicios, or backup when the iamiko gateway fails.
     openaiKey,
     openaiBaseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
-    openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    openaiModel: (services.chat === 'openai' && services.chatModel) || process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    // Any OpenAI-compatible endpoint (Groq, OpenRouter, Ollama, LM Studio…);
+    // the key is optional for local servers.
+    customChatUrl: customChat ? services.chatUrl : '',
+    customChatKey: process.env.CHAT_API_KEY || '',
+    customChatModel: services.chatModel,
     chatModel: process.env.CHAT_MODEL || 'auto-vscode',
     sttLang: normalizeSttLang(process.env.STT_LANG),
     // Realtime STT: Deepgram-compatible WebSocket on the iamiko voice gateway.
@@ -220,7 +256,7 @@ let lastProvider = '';
 
 function chatProviders() {
   const c = cfg();
-  const list = [];
+  let list = [];
   if (c.token) {
     list.push({ name: 'iamiko', baseUrl: c.baseUrl, auth: { 'X-Iamiko-Token': c.token },
       model: c.chatModel, visionModel: process.env.VISION_MODEL || c.chatModel });
@@ -229,6 +265,14 @@ function chatProviders() {
     list.push({ name: 'openai', baseUrl: c.openaiBaseUrl, auth: { Authorization: 'Bearer ' + c.openaiKey },
       model: c.openaiModel, visionModel: process.env.OPENAI_VISION_MODEL || c.openaiModel });
   }
+  if (c.customChatUrl) {
+    list.push({ name: 'custom', baseUrl: c.customChatUrl,
+      auth: c.customChatKey ? { Authorization: 'Bearer ' + c.customChatKey } : {},
+      model: c.customChatModel, visionModel: c.customChatModel });
+  }
+  // The service picked in Servicios goes first; the others stay as backup.
+  const chosen = list.filter((p) => p.name === c.chatService);
+  list = chosen.concat(list.filter((p) => p.name !== c.chatService));
   const now = Date.now();
   const up = list.filter((p) => !(providerDownUntil[p.name] > now));
   return up.concat(list.filter((p) => providerDownUntil[p.name] > now));
@@ -292,7 +336,7 @@ async function chatRequest(body, opts) {
 }
 
 function chatProviderStatus() {
-  return { provider: lastProvider, backup: !!lastProvider && lastProvider !== 'iamiko' };
+  return { provider: lastProvider, backup: !!lastProvider && lastProvider !== services.chat };
 }
 
 async function probe() {
@@ -971,6 +1015,12 @@ module.exports = {
   summarizeMeeting,
   proposeInitiatives,
   cfg,
+  STT_SERVICES,
+  CHAT_SERVICES,
+  DEFAULT_SERVICES,
+  normalizeServices,
+  setServices,
+  getServices,
   probe,
   chatProviders,
   chatBodyFor,
