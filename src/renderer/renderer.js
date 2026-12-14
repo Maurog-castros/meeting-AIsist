@@ -1798,6 +1798,15 @@ const CHAT_HINTS = {
   custom: 'Cualquier API compatible con OpenAI /chat/completions (OpenRouter, Groq, Ollama, LM Studio…). La clave es opcional en servidores locales.',
 };
 let serviceKeysPresent = {};
+// Typed-but-unsaved keys, one draft per key name: switching the selector
+// swaps the field's text, so a key never ends up saved under another service.
+let keyDrafts = {};
+const shownKey = { sttApiKey: '', chatApiKey: '' }; // key name each field holds now
+function swapKeyDraft(field, name) {
+  if (shownKey[field]) keyDrafts[shownKey[field]] = el(field).value;
+  el(field).value = (name && keyDrafts[name]) || '';
+  shownKey[field] = name || '';
+}
 function keyPlaceholder(name) {
   return serviceKeysPresent[name] ? 'Guardada · déjala vacía para mantenerla' : 'Pega aquí tu clave';
 }
@@ -1810,6 +1819,8 @@ function syncServiceFields() {
   el('sttUrlRow').hidden = stt !== 'custom';
   el('chatFields').hidden = chat === 'iamiko';
   el('chatUrlRow').hidden = chat !== 'custom';
+  swapKeyDraft('sttApiKey', STT_KEY_NAME[stt]);
+  swapKeyDraft('chatApiKey', CHAT_KEY_NAME[chat]);
   if (STT_KEY_NAME[stt]) el('sttApiKey').placeholder = keyPlaceholder(STT_KEY_NAME[stt]);
   if (CHAT_KEY_NAME[chat]) el('chatApiKey').placeholder = keyPlaceholder(CHAT_KEY_NAME[chat]);
   el('chatModelInput').placeholder = chat === 'openai' ? 'gpt-4o-mini' : 'nombre del modelo';
@@ -1827,6 +1838,9 @@ async function showServices() {
   el('chatModelInput').value = services.chatModel || '';
   el('sttApiKey').value = '';
   el('chatApiKey').value = '';
+  keyDrafts = {};
+  shownKey.sttApiKey = '';
+  shownKey.chatApiKey = '';
   el('servicesMsg').className = 'hint-text';
   el('servicesMsg').textContent = c.serviceKeysPath ? 'Las claves se guardan en ' + c.serviceKeysPath + '.' : '';
   syncServiceFields();
@@ -1842,8 +1856,9 @@ function readServicesForm() {
   const keys = {};
   const sttKeyIn = el('sttApiKey').value.trim();
   const chatKeyIn = el('chatApiKey').value.trim();
-  if (STT_KEY_NAME[stt] && sttKeyIn) keys[STT_KEY_NAME[stt]] = sttKeyIn;
-  if (CHAT_KEY_NAME[chat] && chatKeyIn) keys[CHAT_KEY_NAME[chat]] = chatKeyIn;
+  // Only the field's own key name (shownKey) can receive its text.
+  if (STT_KEY_NAME[stt] && shownKey.sttApiKey === STT_KEY_NAME[stt] && sttKeyIn) keys[STT_KEY_NAME[stt]] = sttKeyIn;
+  if (CHAT_KEY_NAME[chat] && shownKey.chatApiKey === CHAT_KEY_NAME[chat] && chatKeyIn) keys[CHAT_KEY_NAME[chat]] = chatKeyIn;
   const has = (name) => !!keys[name] || !!serviceKeysPresent[name];
   const fail = (id, error) => { el(id).focus(); return { error }; };
   if (stt === 'custom' && !/^wss?:\/\/\S+$/i.test(s.sttUrl)) return fail('sttUrl', 'La URL del STT debe empezar con wss:// (o ws://).');
