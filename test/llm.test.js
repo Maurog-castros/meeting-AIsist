@@ -221,3 +221,22 @@ test('interview prompt: no affirm/deny tech missing from CV, no repeats, short b
   const candidate = llm.buildInstructions({ cv: 'AWS' }, 'candidate');
   assert.doesNotMatch(candidate, /no la niegues ni inventes/);
 });
+
+test('entrevista: mis respuestas reales van al contexto como fuente principal y el cargo es referencial', () => {
+  const system = buildSystem({ mode: 'interview', cv: 'CV x', jd: 'Cargo y', myAnswers: 'En HDI fundé el área DevOps.', responseChars: 500 });
+  assert.match(system, /MIS RESPUESTAS REALES[^\n]*\nEn HDI fundé el área DevOps\./);
+  assert.match(system, /FUENTE DE HECHOS: primero MIS RESPUESTAS REALES/);
+  assert.match(system, /DESCRIPCION DEL CARGO \(solo referencial/);
+  const without = buildSystem({ mode: 'interview', cv: 'CV x', jd: 'Cargo y', responseChars: 500 });
+  assert.doesNotMatch(without, /=== MIS RESPUESTAS REALES/);
+});
+
+test('entrevista: respuestas detalladas (1200+) piden mínimo 1000 caracteres y viñetas de alto impacto', () => {
+  const long = buildSystem({ mode: 'interview', cv: 'CV', responseChars: 1500, responseFormat: 'script' });
+  assert.match(long, /entre 1000 y 1500 caracteres/);
+  assert.match(long, /alto impacto/);
+  assert.doesNotMatch(long, /máximo 20 palabras/);
+  const short = buildSystem({ mode: 'interview', cv: 'CV', responseChars: 600, responseFormat: 'script' });
+  assert.match(short, /Límite estricto: 600 caracteres/);
+  assert.match(short, /máximo 20 palabras/);
+});

@@ -20,6 +20,7 @@ const SECTIONS = {
   contexto_reunion: 'meetingContext',
   descripcion_cargo: 'jd',
   cv: 'cv',
+  mis_respuestas: 'myAnswers',
   instrucciones_entrevista: 'responseInstructions',
   instrucciones_reunion: 'meetingInstructions',
   instrucciones_clase: 'classInstructions',

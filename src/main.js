@@ -149,6 +149,7 @@ let context = {
   account: '',            // email signed in with «Iniciar sesión» ('' = not signed in)
   cv: '',
   jd: '',
+  myAnswers: '',          // [mis_respuestas]: my real answers from past interviews (edited in asistente.conf)
   responseChars: 500,
   responseFormat: 'bullets', // 'full' | 'script' | 'bullets'
   responseTone: 'simple',   // 'simple' | 'professional' | 'technical' | 'friendly'
@@ -230,6 +231,7 @@ function normalizeContext() {
   context.responseInstructions = llm.normalizeResponseInstructions(context.responseInstructions);
   context.meetingInstructions = llm.normalizeResponseInstructions(context.meetingInstructions);
   context.classInstructions = llm.normalizeResponseInstructions(context.classInstructions);
+  context.myAnswers = llm.normalizeMyAnswers(context.myAnswers);
   context.shareInterfaceVisible = context.shareInterfaceVisible === true;
   context.mode = llm.normalizeMode(context.mode);
   context.meetingContext = llm.normalizeMeetingContext(context.meetingContext);
@@ -1131,6 +1133,8 @@ ipcMain.handle('save-context', (_e, data) => {
     account: context.account,
     cv: String(data && data.cv || ''),
     jd: String(data && data.jd || ''),
+    // Not in the settings form: kept as asistente.conf has it.
+    myAnswers: data && typeof data.myAnswers === 'string' ? llm.normalizeMyAnswers(data.myAnswers) : context.myAnswers,
     responseChars: llm.normalizeResponseChars(data && data.responseChars),
     responseFormat: llm.normalizeResponseFormat(data && data.responseFormat),
     responseTone: llm.normalizeResponseTone(data && data.responseTone),

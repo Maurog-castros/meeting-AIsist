@@ -17,6 +17,18 @@ const DEFAULT_RESPONSE_TONE = 'simple';
 const LENGTH_PRESETS = { short: 320, balanced: 600, detailed: 1100 };
 const MAX_RESPONSE_INSTRUCTIONS = 6000;
 const MAX_MEETING_CONTEXT = 6000;
+// [mis_respuestas]: the candidate's own answers from past interviews,
+// distilled; the main source of facts and stories for interview answers.
+const MAX_MY_ANSWERS = 6000;
+// From this length on ("detallada"), answers have a floor too: the candidate
+// asked for full answers with high-impact sentences, not a short reminder.
+const DETAILED_MIN_CHARS = 1000;
+function normalizeMyAnswers(value) {
+  return String(value || '').trim().slice(0, MAX_MY_ANSWERS);
+}
+function minResponseChars(responseChars) {
+  return responseChars >= DETAILED_MIN_CHARS + 200 ? DETAILED_MIN_CHARS : 0;
+}
 
 // 'interview' (job interview copilot) | 'meeting' (any conversation: work
 // meetings, friends; live notes + summary + memory of previous talks) |
@@ -104,6 +116,14 @@ function formatRulesFor(context) {
       KEYWORD_RULE,
     ],
   }[format];
+  if (minResponseChars(normalizeResponseChars(context && context.responseChars)) && format !== 'full') {
+    // Detailed answers: the short-bullet limits above would cap them far
+    // below the floor, so they are replaced by fuller, high-impact lines.
+    rules.splice(0, 2, format === 'script'
+      ? '- FORMATO: empieza con 2 o 3 frases iniciales (sin viñeta) que responden directo y con seguridad, y luego 4 a 6 viñetas; cada viñeta comienza con "• ".'
+      : '- FORMATO: lista de 5 a 7 viñetas; cada viñeta comienza con "• ".',
+    '- Cada viñeta es una frase completa de alto impacto (15 a 35 palabras): verbo de acción en primera persona + qué hice + con qué + para qué o con qué resultado. Fácil de decir en voz alta.');
+  }
   if (context && context.responseStar === true) {
     rules.push(format === 'full'
       ? '- MÉTODO STAR: si la pregunta pide una experiencia o situación (conductual o situacional), cuenta la historia en orden Situación → Tarea → Acción → Resultado, de forma natural y sin rotular las partes.'
@@ -394,7 +414,9 @@ function buildInstructions(context, role) {
   if (modeOf(context) === 'meeting') return buildMeetingInstructions(context);
   const candidate = role === 'candidate';
   const hasCv = !!String(context && context.cv || '').trim();
+  const hasMyAnswers = !!normalizeMyAnswers(context && context.myAnswers);
   const responseChars = normalizeResponseChars(context && context.responseChars);
+  const minChars = candidate ? 0 : minResponseChars(responseChars);
   const responseInstructions = instructionsFor(context);
   const formatRules = formatRulesFor(context);
   const header = candidate
@@ -423,7 +445,9 @@ function buildInstructions(context, role) {
       '- Primera persona, como una persona real hablando; no como un manual ni una IA.',
       ...formatRules,
       '- Varía el inicio y evita repetir "Yo" o "En mi experiencia" mecánicamente.',
-      '- Alineada a las FUNCIONES DEL CARGO y respaldada por el CV cuando aplique.',
+      hasMyAnswers
+        ? '- FUENTE DE HECHOS: primero MIS RESPUESTAS REALES (lo que el candidato ya contó en otras entrevistas), luego el CV. Reescribe esa historia o dato mejorado: más ordenado, más concreto y con más impacto, pero con los mismos hechos, empresas, años y cifras. La DESCRIPCION DEL CARGO es solo referencial: úsala para elegir qué historia y qué palabras clave enfatizar, nunca como experiencia propia.'
+        : '- Alineada a las FUNCIONES DEL CARGO y respaldada por el CV cuando aplique.',
       '- Si el entrevistador ya describió el cargo, el equipo o la tecnología (ej. "todo es GCP"), eso manda sobre la DESCRIPCION DEL CARGO cargada: no hables de tecnologías o equipos que él descartó.',
       '- No repitas un logro, cifra o proyecto que ya usaste en respuestas anteriores de esta entrevista: elige otra experiencia del CV o menciónalo en una frase ("como te comenté…").',
       '- PREGUNTAS TÉCNICAS Y CASOS PRÁCTICOS ("¿cómo resolverías…?", "¿qué harías si…?", "¿qué query/comando usarías?", "tienes una alerta de…", "se cae X"): un escenario técnico que plantea un problema SÍ requiere respuesta aunque no termine en pregunta. Responde con conocimiento técnico correcto aunque la herramienta no esté en el CV: primero el diagnóstico en una frase, luego los pasos en orden, cada uno con el comando, query, métrica o nombre exacto de la funcionalidad entre `backticks` (ej. `kubectl describe pod <pod>`, `SELECT … FROM v$session`). Si no estás seguro de una sintaxis exacta, usa la forma más estándar y no inventes flags ni funciones.',
@@ -432,10 +456,12 @@ function buildInstructions(context, role) {
   return [
     ...header,
     '- Concreta y natural. Sin relleno, preámbulos, jerga corporativa ni datos inventados.',
-    `- Límite estricto: ${responseChars} caracteres. Termina la idea antes de alcanzar el límite.`,
-    '- NUNCA inventes empresas, proyectos, cifras, porcentajes ni tecnologías como experiencia propia si no aparecen en el CV (explicar cómo se usa una tecnología sí está permitido).',
+    minChars
+      ? `- Largo: entre ${minChars} y ${responseChars} caracteres cuando respondes (nunca menos de ${minChars}; el "—" no tiene mínimo). Termina la idea antes del máximo.`
+      : `- Límite estricto: ${responseChars} caracteres. Termina la idea antes de alcanzar el límite.`,
+    '- NUNCA inventes empresas, proyectos, cifras, porcentajes ni tecnologías como experiencia propia si no aparecen en el CV ni en MIS RESPUESTAS REALES (explicar cómo se usa una tecnología sí está permitido).',
     '- NUNCA inventes datos personales del candidato (pretensión de renta, disponibilidad o fecha de ingreso, si está en otros procesos de selección, por qué dejó un trabajo, nombres de personas con quienes habló): escribe "[tu dato]" para que el candidato lo complete. Ante ese tipo de pregunta, responde con una sola viñeta breve con "[tu dato]".',
-    candidate ? null : '- Si preguntan si has trabajado con una tecnología, nube o herramienta: si aparece en el CV o en las INSTRUCCIONES PERSONALES, responde que sí con lo que ahí dice. Si no aparece en ninguno, no la niegues ni inventes experiencia: di "no la he usado directamente, pero conozco sus conceptos" y conecta con lo transferible que sí está en el CV.',
+    candidate ? null : '- Si preguntan si has trabajado con una tecnología, nube o herramienta: si aparece en el CV, en MIS RESPUESTAS REALES o en las INSTRUCCIONES PERSONALES, responde que sí con lo que ahí dice. Si no aparece en ninguno, no la niegues ni inventes experiencia: di "no la he usado directamente, pero conozco sus conceptos" y conecta con lo transferible que sí está en el CV.',
     '- No extrapoles el CV: un curso o certificación no es experiencia laboral (una certificación de Azure ML no es "trabajé con Azure"), y una cifra solo se usa en el logro donde aparece.',
     hasCv || candidate
       ? null
@@ -560,12 +586,18 @@ function buildContextBlock(context) {
   if (isMeetingLike(modeOf(context))) return buildMeetingContextBlock(context);
   const cv = (context && context.cv || '').slice(0, 6000);
   const jd = (context && context.jd || '').slice(0, 3000);
+  const mine = normalizeMyAnswers(context && context.myAnswers);
   return [
-    '=== DESCRIPCION DEL CARGO ===',
+    '=== DESCRIPCION DEL CARGO (solo referencial: indica qué enfatizar, nunca es fuente de hechos) ===',
     jd || '(no proporcionada)',
     '',
     '=== CV DEL CANDIDATO ===',
     cv || '(no proporcionado)',
+    ...(mine ? [
+      '',
+      '=== MIS RESPUESTAS REALES (lo que el candidato ya respondió en entrevistas: fuente principal de hechos e historias) ===',
+      mine,
+    ] : []),
   ].join('\n');
 }
 
@@ -1089,6 +1121,7 @@ module.exports = {
   RESPONSE_TONES,
   LENGTH_PRESETS,
   normalizeResponseInstructions,
+  normalizeMyAnswers,
   buildPracticeQuestionPrompt,
   buildPracticeEvaluationPrompt,
   practiceQuestion,

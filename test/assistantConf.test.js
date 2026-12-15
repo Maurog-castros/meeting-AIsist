@@ -90,3 +90,10 @@ test('servicios: valor inválido avisa', () => {
   assert.equal(values.services, undefined);
   assert.equal(warnings.length, 2);
 });
+
+test('[mis_respuestas] se lee y se vuelve a escribir', () => {
+  const { values } = parse('modo = entrevista\n[cv]\nMi CV\n[mis_respuestas]\nEn SGL lideré equipos.\n[instrucciones_entrevista]\nReglas\n');
+  assert.equal(values.cv, 'Mi CV');
+  assert.equal(values.myAnswers, 'En SGL lideré equipos.');
+  assert.equal(parse(serialize(values)).values.myAnswers, 'En SGL lideré equipos.');
+});
