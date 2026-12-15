@@ -7,11 +7,11 @@ on:
         required: true
         type: string
     secrets:
-      FTPS_HOST:
+      INSTALLERS_FTPS_HOST:
         required: true
-      FTPS_USER:
+      INSTALLERS_FTPS_USER:
         required: true
-      FTPS_PASSWORD:
+      INSTALLERS_FTPS_PASSWORD:
         required: true
   workflow_dispatch:
     inputs:
@@ -44,7 +44,7 @@ jobs:
             --pattern 'meeting-AIsist-x64.dmg' -- "$TAG"
       - name: Publicar por FTPS y verificar descargas públicas
         env:
-          FTPS_HOST: ${{ secrets.FTPS_HOST }}
-          FTPS_USER: ${{ secrets.FTPS_USER }}
-          FTPS_PASSWORD: ${{ secrets.FTPS_PASSWORD }}
+          FTPS_HOST: ${{ secrets.INSTALLERS_FTPS_HOST }}
+          FTPS_USER: ${{ secrets.INSTALLERS_FTPS_USER }}
+          FTPS_PASSWORD: ${{ secrets.INSTALLERS_FTPS_PASSWORD }}
         run: python3 website/deploy/publish_installers.py installers

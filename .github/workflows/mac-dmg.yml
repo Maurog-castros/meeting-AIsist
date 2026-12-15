@@ -197,6 +197,6 @@ jobs:
     with:
       tag: ${{ inputs.tag || github.ref_name }}
     secrets:
-      FTPS_HOST: ${{ secrets.FTPS_HOST }}
-      FTPS_USER: ${{ secrets.FTPS_USER }}
-      FTPS_PASSWORD: ${{ secrets.FTPS_PASSWORD }}
+      INSTALLERS_FTPS_HOST: ${{ secrets.INSTALLERS_FTPS_HOST }}
+      INSTALLERS_FTPS_USER: ${{ secrets.INSTALLERS_FTPS_USER }}
+      INSTALLERS_FTPS_PASSWORD: ${{ secrets.INSTALLERS_FTPS_PASSWORD }}
