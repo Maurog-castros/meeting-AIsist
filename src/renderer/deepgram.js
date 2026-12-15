@@ -9,10 +9,12 @@
 // "QVECT describe", "Systetics"). Deepgram boosts them with `keywords`
 // (nova-2 and older) or `keyterm` (nova-3). Checked on 2026-12-02: Deepgram
 // direct applies them; the iamiko gateway accepts and ignores them.
+// Only long, distinctive terms: short ones (pod, GKE, SRE, Helm, APM…) were
+// inserted where nobody said them (2026-12-15 interviews: "Helm, Felipe, ¿se
+// escucha?", "pod general manager"), and the LLM copes with misspellings.
 const STT_KEYWORDS = [
-  'Datadog', 'kubectl', 'Kubernetes', 'pod', 'CrashLoopBackOff', 'OOMKilled', 'ImagePullBackOff',
-  'deployment', 'ReplicaSet', 'Helm', 'GKE', 'Terraform', 'Jenkins', 'Vault', 'Grafana', 'Prometheus',
-  'Synthetics', 'APM', 'rollback', 'Oracle', 'pipeline', 'DevOps', 'SRE',
+  'Datadog', 'kubectl', 'Kubernetes', 'CrashLoopBackOff', 'OOMKilled', 'ImagePullBackOff',
+  'ReplicaSet', 'Terraform', 'Jenkins', 'Prometheus', 'Synthetics',
 ];
 function addKeywords(params, model, lang) {
   if (!/^(es|en)\b/.test(lang || '')) return; // Latin-script terms: Spanish and English

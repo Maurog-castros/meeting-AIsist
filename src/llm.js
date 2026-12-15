@@ -217,6 +217,10 @@ function cfg() {
   const baseUrl = (process.env.IAMIKO_BASE_URL || 'https://ia.iamiko.cl/vscode/v1').replace(/\/+$/, '');
   const token = process.env.IAMIKO_TOKEN || '';
   const openaiKey = process.env.OPENAI_API_KEY || '';
+  const openaiBaseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  // OPENAI_BASE_URL may point at the iamiko router (OpenAI-compatible), which
+  // has no gpt-* models: its general model is "auto".
+  const openaiDefaultModel = /iamiko\.cl/i.test(openaiBaseUrl) ? 'auto' : 'gpt-4o-mini';
   const customChat = services.chat === 'custom' && services.chatUrl;
   return {
     baseUrl,
@@ -225,8 +229,8 @@ function cfg() {
     chatService: services.chat,
     // OpenAI: chosen in Servicios, or backup when the iamiko gateway fails.
     openaiKey,
-    openaiBaseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
-    openaiModel: (services.chat === 'openai' && services.chatModel) || process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    openaiBaseUrl,
+    openaiModel: (services.chat === 'openai' && services.chatModel) || process.env.OPENAI_MODEL || openaiDefaultModel,
     // Any OpenAI-compatible endpoint (Groq, OpenRouter, Ollama, LM Studio…);
     // the key is optional for local servers.
     customChatUrl: customChat ? services.chatUrl : '',
@@ -251,6 +255,7 @@ function headers(extra) {
 // fails hard (network, timeout, 5xx, 401/403/429) goes to the back of the line
 // for a while, so a live session doesn't pay its timeout on every call.
 const PROVIDER_COOLDOWN_MS = 120000;
+const SUGGEST_TIMEOUT_MS = 12000;
 const providerDownUntil = {};
 let lastProvider = '';
 
@@ -286,7 +291,33 @@ function chatBodyFor(provider, body, vision) {
     if (out.max_tokens != null) { out.max_completion_tokens = out.max_tokens; delete out.max_tokens; }
     if (/^(o\d|gpt-5)/.test(out.model)) delete out.temperature;
   }
+  // Nemotron (NVIDIA NIM) reasons by default: the reasoning eats the whole
+  // max_tokens budget and the reply arrives with content null (HTTP 200).
+  if (thinksByDefault(provider)) out.chat_template_kwargs = { enable_thinking: false };
   return out;
+}
+
+function thinksByDefault(provider) {
+  return provider.name === 'custom'
+    && (/nemotron/i.test(provider.model || '') || /integrate\.api\.nvidia\.com/i.test(provider.baseUrl || ''));
+}
+
+// A reply with no text comes back as HTTP 200, so chatRequest can't see it.
+// Treat it as a failure of that provider: cool it down and retry with the
+// next one; with no provider left, throw so the UI shows the error.
+async function nonEmptyReply(run, signal) {
+  const tried = new Set();
+  for (;;) {
+    const text = await run();
+    if (text || (signal && signal.aborted)) return text;
+    const name = lastProvider || '?';
+    tried.add(name);
+    providerDownUntil[name] = Date.now() + PROVIDER_COOLDOWN_MS;
+    console.warn('[llm]', name, 'falló: respuesta vacía');
+    if (!chatProviders().some((p) => !tried.has(p.name))) {
+      throw new Error(`${name}: respuesta vacía (¿modelo de razonamiento sin tokens para contestar?)`);
+    }
+  }
 }
 
 function isHardFailure(err) {
@@ -622,8 +653,21 @@ async function suggest(transcript, context, onDelta, signal) {
     max_tokens: suggestMaxTokensFor(context),
     stream: !!onDelta,
   };
-  const r = await chatRequest(body, { signal });
-  const text = await readCompletion(r, onDelta && ((partial) => onDelta(limitResponse(partial, responseChars))));
+  const text = await nonEmptyReply(async () => {
+    // A live answer past SUGGEST_TIMEOUT_MS is useless: move to the backup.
+    const r = await chatRequest(body, { signal, timeoutMs: SUGGEST_TIMEOUT_MS });
+    try {
+      const out = await readCompletion(r, onDelta && ((partial) => onDelta(limitResponse(partial, responseChars))));
+      return out.trim();
+    } catch (err) {
+      // The stream stalled after the headers (timeout or broken connection):
+      // drop the partial answer; nonEmptyReply cools this provider down and
+      // asks the next one.
+      if (signal && signal.aborted) throw err;
+      console.warn('[llm]', lastProvider, 'respuesta cortada:', err.message);
+      return '';
+    }
+  }, signal);
   return limitResponse(text, responseChars);
 }
 
@@ -636,9 +680,11 @@ async function chat(messages, options) {
     max_tokens: options && options.maxTokens || 700,
     stream: false,
   };
-  const r = await chatRequest(body);
-  const j = await r.json();
-  return String(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '').trim();
+  return nonEmptyReply(async () => {
+    const r = await chatRequest(body);
+    const j = await r.json();
+    return stripThinking(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '').trim();
+  });
 }
 
 function practiceContext(context) {

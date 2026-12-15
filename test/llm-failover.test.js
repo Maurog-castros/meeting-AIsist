@@ -96,3 +96,64 @@ test('servicio elegido va primero; los demás quedan de respaldo', withEnv({ IAM
     assert.equal(llm.normalizeServices({ stt: 'nope', chat: 'nope' }).stt, 'iamiko');
   } finally { llm.setServices({}); }
 }));
+
+test('Nemotron/NVIDIA personalizado: desactiva el razonamiento', () => {
+  const nim = llm.chatBodyFor({ name: 'custom', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'nvidia/nemotron-3.5-lightning-30b-a3b' }, { max_tokens: 10 }, false);
+  assert.deepEqual(nim.chat_template_kwargs, { enable_thinking: false });
+  const other = llm.chatBodyFor({ name: 'custom', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b' }, { max_tokens: 10 }, false);
+  assert.equal(other.chat_template_kwargs, undefined);
+  const iamiko = llm.chatBodyFor({ name: 'iamiko', baseUrl: 'https://ia.iamiko.cl', model: 'nemotron' }, {}, false);
+  assert.equal(iamiko.chat_template_kwargs, undefined);
+});
+
+test('respuesta vacía (HTTP 200): pasa al respaldo', withEnv({ OPENAI_API_KEY: 'sk-test' }, async () => {
+  llm.setServices({ chat: 'custom', chatUrl: 'https://nim.example/v1', chatModel: 'nemo' });
+  try {
+    const calls = [];
+    global.fetch = async (url) => {
+      calls.push(url);
+      return url.includes('nim.example') ? okJson(null) : okJson('respuesta de respaldo');
+    };
+    const text = await llm.suggest('¿Has trabajado con Kubernetes?', {});
+    assert.equal(text, 'respuesta de respaldo');
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /nim\.example/);
+  } finally { llm.setServices({}); }
+}));
+
+test('respuesta vacía sin respaldo: lanza error visible', withEnv({}, async () => {
+  llm.setServices({ chat: 'custom', chatUrl: 'https://nim2.example/v1', chatModel: 'nemo' });
+  try {
+    global.fetch = async () => okJson(null);
+    await assert.rejects(llm.suggest('hola', {}), /respuesta vacía/);
+  } finally { llm.setServices({}); }
+}));
+
+test('OPENAI_BASE_URL al router de iamiko: modelo de respaldo "auto"', withEnv({ OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: 'https://ia.iamiko.cl/v1' }, async () => {
+  assert.equal(llm.cfg().openaiModel, 'auto');
+}));
+
+test('OpenAI real: modelo de respaldo gpt-4o-mini', withEnv({ OPENAI_API_KEY: 'sk-test' }, async () => {
+  assert.equal(llm.cfg().openaiModel, 'gpt-4o-mini');
+}));
+
+test('respuesta que se corta a mitad del stream: pasa al respaldo', withEnv({ IAMIKO_TOKEN: 'tok', OPENAI_API_KEY: 'sk-test' }, async () => {
+  llm.setServices({});
+  const calls = [];
+  global.fetch = async (url) => {
+    calls.push(url);
+    if (calls.length === 1) { // whichever provider goes first stalls
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Mi pre"}}]}\n'));
+          c.error(new Error('connection reset'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    return okJson('respuesta de respaldo');
+  };
+  const text = await llm.suggest('¿Cuál es tu pretensión?', {}, () => {});
+  assert.equal(text, 'respuesta de respaldo');
+  assert.equal(calls.length, 2);
+}));

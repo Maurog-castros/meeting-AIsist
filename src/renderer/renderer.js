@@ -68,6 +68,12 @@ async function loadServiceConfig() {
   return c;
 }
 const sttFails = { them: 0, me: 0 };
+// A gateway that drops and reconnects every ~20 s (1006 loop) never fails
+// STT_BACKUP_AFTER reconnects in a row but loses most speech: count drops
+// in a window too.
+const STT_FLAP_DROPS = 3;
+const STT_FLAP_WINDOW_MS = 90000;
+const sttDrops = { them: [], me: [] };
 let llmProviderSeen = '';
 let callLang = 'es';
 const isEn = () => callLang === 'en';
@@ -794,7 +800,10 @@ function wireConn(who) {
     if (state === 'reconnecting') {
       // Gateway down: after a few failed attempts, use Deepgram directly.
       // Deferred so the connection finishes scheduling its own retry first.
-      if (++sttFails[who] >= STT_BACKUP_AFTER && services.stt === 'iamiko' && !sttBackup[who] && dgKey) {
+      const now = Date.now();
+      sttDrops[who] = sttDrops[who].filter((t) => now - t < STT_FLAP_WINDOW_MS).concat(now);
+      const flapping = sttDrops[who].length >= STT_FLAP_DROPS;
+      if ((++sttFails[who] >= STT_BACKUP_AFTER || flapping) && services.stt === 'iamiko' && !sttBackup[who] && dgKey) {
         dropInterim(who);
         closeBubble(who);
         answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
@@ -825,6 +834,7 @@ async function startSource(who) {
   // Each start tries the voice gateway again; without its token, Deepgram directly.
   sttBackup[who] = services.stt === 'iamiko' && !sttKey;
   sttFails[who] = 0;
+  sttDrops[who] = [];
   let stream = null;
   try {
     if (who === 'them') {
