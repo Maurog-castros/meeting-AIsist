@@ -184,6 +184,7 @@ jobs:
           git -C repo log "$RANGE" --no-merges --pretty='- %s' \
             | grep -Ev '^- (chore|ci|test|docs|style)(\(|:)' > notes.md || true
           [ -s notes.md ] || echo "- Mejoras y correcciones menores" > notes.md
+          if [ -s "repo/releases/$TAG.md" ]; then cp "repo/releases/$TAG.md" notes.md; fi
           cat notes.md
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --title "meeting-AIsist $TAG" --notes-file notes.md
