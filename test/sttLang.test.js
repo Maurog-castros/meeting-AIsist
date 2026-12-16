@@ -71,3 +71,26 @@ test('createSTT envía palabras técnicas al STT en español e inglés', () => {
   const fr = open('nova-2', 'fr');
   assert.equal(fr.getAll('keywords').length, 0);
 });
+
+test('práctica usa el idioma de la llamada', () => {
+  const { buildPracticeQuestionPrompt } = require('../src/llm');
+  assert.match(buildPracticeQuestionPrompt([], { callLang: 'en' }), /en inglés conversacional/);
+  assert.match(buildPracticeQuestionPrompt([], {}), /en español/);
+});
+
+test('ES/EN automático mantiene ambos canales y adapta la respuesta', () => {
+  for (const role of ['candidate', 'interviewer']) {
+    const msg = gatewayConfigure({ callLang: 'multi' }, false, role);
+    assert.equal(msg.language, 'multi');
+    assert.equal(msg.detect_language, false);
+    if (role === 'interviewer') assert.match(msg.instructions, /idioma de la última pregunta/);
+  }
+});
+
+test('entrevista automática prioriza la última pregunta sobre el idioma previo', () => {
+  const { interviewPrompt } = require('../src/llm');
+  const ctx = { callLang: 'multi' };
+  assert.match(interviewPrompt('What about AWS? ¿Cómo manejas los deployments?', ctx), /solo en español natural/);
+  assert.match(interviewPrompt('¿Y Terraform? Can you give me an example?', ctx), /Answer only in simple spoken English/);
+  assert.match(interviewPrompt('Kubernetes?', ctx), /IDIOMA AUTOMÁTICO/);
+});

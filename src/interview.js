@@ -57,7 +57,7 @@ function unsupported(question, context) {
   const tool=match[1];
   const facts=[context.cv,context.myAnswers,context.responseInstructions,...(context.prior||[]).filter(t=>t.who==='me').map(t=>t.text)].join('\n');
   if (normalize(facts).includes(normalize(tool)) || !/[A-Z0-9+#]/.test(tool.slice(1)) && !/^[A-Z][a-z]+$/.test(tool)) return '';
-  return context.callLang==='en'
+  return context.callLang==='en' || (context.callLang==='multi' && /^have you used/i.test(question.trim()))
     ? 'I would first clarify the use case for '+tool+', then test a representative workload and compare correctness, latency and cost against the current solution.'
     : 'Para evaluar '+tool+' partiría del problema que quieren resolver. Haría una prueba con un caso representativo y compararía los resultados, la latencia y el costo con la solución actual.';
 }

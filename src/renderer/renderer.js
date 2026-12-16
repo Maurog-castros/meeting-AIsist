@@ -20,9 +20,8 @@ if (IS_MAC) {
 
 let clickThrough = false;
 let sttLang = 'es', sttUrl = '', sttKey = '', sttModel = 'nova-2';
-// Call language, switched by hand (Español/English) when an interview moves
-// to English mid-call. Both sources are pinned to it (no auto-detection) and
-// the answers come in that language. Not saved: every launch starts in Spanish.
+// The selector controls both audio sources. In Auto ES/EN
+// answers follow the question language. Not saved: the launch profile sets the initial language.
 const DG_LISTEN_URL = 'wss://api.deepgram.com/v1/listen';
 let dgKey = '';
 // STT backup: when the voice gateway can't be reached, that source switches to
@@ -77,7 +76,8 @@ const sttDrops = { them: [], me: [] };
 let llmProviderSeen = '';
 let callLang = 'es';
 const isEn = () => callLang === 'en';
-const liveLang = () => (isEn() ? 'en' : sttLang);
+const liveLang = () => callLang === 'es' ? sttLang : callLang;
+const selectedLang = lang => ['en', 'multi'].includes(lang) ? lang : 'es';
 let responseChars = 500; // answer length limit (from settings)
 // 'interview': job-interview copilot. 'meeting': any conversation (work,
 // friends): live notes, summary on demand and a memory of open action items
@@ -938,7 +938,7 @@ async function stop() {
   if (!statusEl.classList.contains('err')) setStatus('Detenido');
 }
 
-// Call language selector (Español / English), also Ctrl+Shift+L. While
+// Call language selector (Español / English / Auto ES/EN), Ctrl+Shift+L toggles fixed languages. While
 // listening, only the sockets are swapped: the audio pipelines keep feeding
 // conns.them / conns.me. The transcript and earlier answers stay.
 function applyLangUi() {
@@ -946,12 +946,12 @@ function applyLangUi() {
   el('themLang').classList.toggle('en', isEn());
 }
 async function setCallLang(lang) {
-  const next = lang === 'en' ? 'en' : 'es';
+  const next = selectedLang(lang);
   if (next === callLang) return;
   callLang = next;
   applyLangUi();
   try { await window.api.setCallLang(callLang); } catch (_) {}
-  const label = isEn() ? 'inglés' : 'español';
+  const label = callLang === 'multi' ? 'automático ES/EN' : isEn() ? 'inglés' : 'español';
   logEvent('Idioma cambiado a ' + label);
   const live = ['them', 'me'].filter((w) => sources[w]);
   if (!live.length) { setStatus('Idioma: ' + label + ' (transcripción y respuestas)'); return; }
@@ -963,7 +963,7 @@ async function setCallLang(lang) {
     openConn(w);
   }
   await configureGateway(false);
-  setStatus(isEn() ? '🇬🇧 Escuchando en inglés — respuestas en inglés' : '🇪🇸 Escuchando en español');
+  setStatus(callLang === 'multi' ? 'Idioma automático · español e inglés' : isEn() ? '🇬🇧 Escuchando en inglés — respuestas en inglés' : '🇪🇸 Escuchando en español');
 }
 el('themLang').onchange = () => setCallLang(el('themLang').value);
 applyLangUi();
@@ -2140,8 +2140,8 @@ async function startPracticeMic() {
     window.DG.onUtterance = null;
     window.DG.onSuggestion = null;
     window.DG.onStatus = (message, error) => setPracticeStatus(message, error);
-    if (services.stt === 'iamiko' && sttKey) window.DG.open(sttUrl, sttKey, sttModel, sttLang, 'off');
-    else { const d = directStt(); window.DG.open(d.url, d.key, d.model, sttLang, 'off'); }
+    if (services.stt === 'iamiko' && sttKey) window.DG.open(sttUrl, sttKey, sttModel, liveLang(), 'off');
+    else { const d = directStt(); window.DG.open(d.url, d.key, d.model, liveLang(), 'off'); }
 
     practiceCtx = new AudioContext({ sampleRate: SR });
     await practiceCtx.audioWorklet.addModule('recorder-worklet.js');
@@ -2343,6 +2343,8 @@ el('practiceAgain').onclick = () => {
 
 (async function init() {
   const c = await loadServiceConfig();
+  callLang = selectedLang(c.callLang);
+  applyLangUi();
   responseChars = (await window.api.gatewayConfig(false)).responseChars || responseChars;
   const missing = [];
   if (!c.hasKey) missing.push(services.chat === 'iamiko' ? 'IAMIKO_TOKEN' : 'clave de ' + SERVICE_NAMES[services.chat]);
@@ -2357,5 +2359,5 @@ el('practiceAgain').onclick = () => {
   else if (isMeeting()) setStatus('Modo reunión — pulsa 🖥 o 🎙 para escuchar');
   else if (!(ctx.cv || ctx.jd)) setStatus('Añade tu CV y el cargo en ⚙ Configuración, luego pulsa 🖥');
   else setStatus('Listo — pulsa 🖥 para escuchar');
-  console.log('[app] ready | stt', services.stt, services.stt === 'iamiko' ? sttUrl : directStt().url, '| chat', services.chat, c.chatModel, '| lang', sttLang, '| cv', (ctx.cv || '').length, 'jd', (ctx.jd || '').length);
+  console.log('[app] ready | stt', services.stt, services.stt === 'iamiko' ? sttUrl : directStt().url, '| chat', services.chat, c.chatModel, '| lang', liveLang(), '| cv', (ctx.cv || '').length, 'jd', (ctx.jd || '').length);
 })();

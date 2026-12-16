@@ -174,8 +174,11 @@ function normalizeTransparency(v) {
 // First launch without it: a template asistente.conf placed next to the .exe
 // (Windows) or bundled by the Mac installer seeds it; otherwise the older
 // userData/parakeet-context.json is migrated.
+const profile = !app.isPackaged && process.argv.find(arg => /^--profile=[a-z0-9_-]+$/.test(arg));
+const englishInterview = process.argv.includes('--english-interview');
 const CONF_NAME = 'asistente.conf';
 function confFile() {
+  if (profile) return path.join(__dirname, '..', profile.slice('--profile='.length), CONF_NAME);
   return app.isPackaged
     ? path.join(app.getPath('documents'), APP_NAME, CONF_NAME)
     : path.join(__dirname, '..', CONF_NAME);
@@ -269,9 +272,7 @@ function saveMemoryToDisk() {
 }
 // Context for LLM calls; meeting/class mode adds the memory of that kind
 // (open items + last meetings or classes). mode defaults to the current one.
-// Call language picked in the live view ('es' | 'en'). Not saved: every
-// launch starts in Spanish.
-let callLang = 'es';
+let callLang = process.argv.includes('--bilingual') ? 'multi' : englishInterview ? 'en' : 'es';
 
 function llmContext(exceptMeetingId, mode) {
   const m = llm.normalizeMode(mode || context.mode);
@@ -725,6 +726,7 @@ ipcMain.handle('config', () => {
   const c = llm.cfg();
   const s = llm.getServices();
   return {
+    callLang,
     hasKey: c.hasKey,
     chatModel: c.chatModel,
     sttLang: c.sttLang,
@@ -771,7 +773,7 @@ ipcMain.handle('suggest', async (_e, transcript, id, prior) => {
 });
 
 ipcMain.handle('practice-question', async (_e, history) => {
-  try { return { ok: true, text: await llm.practiceQuestion(history, context) }; }
+  try { return { ok: true, text: await llm.practiceQuestion(history, llmContext()) }; }
   catch (err) { return { ok: false, error: String(err && err.message || err) }; }
 });
 

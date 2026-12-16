@@ -174,19 +174,26 @@ function normalizeSttLang(value) {
 // Language of the call, picked by hand in the app (desktop selector, web
 // session). 'es' by default; 'en' when the interview switches to English:
 // STT is re-pinned to English and suggested answers come in English.
-const CALL_LANGS = ['es', 'en'];
+const CALL_LANGS = ['es', 'en', 'multi'];
 function normalizeCallLang(value) {
   return CALL_LANGS.includes(value) ? value : 'es';
 }
 const isEnglish = (context) => normalizeCallLang(context && context.callLang) === 'en';
 // Transcription language for the gateway / Deepgram.
 function sttLangFor(context) {
+  if (context?.callLang === 'multi') return 'multi';
   return isEnglish(context) ? 'en' : cfg().sttLang;
 }
 
 // Appended last to every live prompt when the call is in English. The user is
 // a Spanish speaker: plain spoken English they can read out loud.
 function englishRules(context, kind) {
+  if (context?.callLang === 'multi') return [
+    '', '=== IDIOMA AUTOMÁTICO ES/EN (prioridad sobre las instrucciones personales) ===',
+    'Responde en el idioma de la última pregunta del entrevistador. Si es inglés, usa inglés hablado sencillo B2. Si es español, usa español natural. No traduzcas ni dupliques la respuesta.',
+    'Si mezcla idiomas, sigue el idioma principal de la pregunta, ignorando nombres de herramientas. Para una repregunta ambigua conserva el último idioma claro.',
+    ...(kind === 'notes' ? ['Las notas siguen en español. Solo cambia el idioma de la respuesta sugerida.'] : []),
+  ];
   if (!isEnglish(context)) return [];
   const answer = [
     '- La transcripción ahora llega en INGLÉS (puede traer errores de reconocimiento).',
@@ -623,7 +630,7 @@ function gatewayConfigure(context, resetHistory, role) {
     instructions: buildInstructions(context, role),
     context: buildContextBlock(context),
     max_tokens: suggestMaxTokensFor(context),
-    // Pin the transcription language (no multilingual auto-detection).
+    // Multilingual transcription is opt-in through the call selector.
     language: sttLangFor(context),
     detect_language: false,
   };
@@ -673,6 +680,17 @@ async function readCompletion(r, onDelta) {
 // onDelta(partialText) receives the answer as it is generated (already
 // length-limited); signal (AbortSignal) cancels a stale request.
 const interview = require('./interview');
+// Choose from the latest question first. Technical names carry no vote.
+function questionLanguage(text) {
+  const parts = String(text).toLowerCase().split(/[.!?\n]+/).reverse();
+  for (const part of parts) {
+    const words = part.match(/[a-záéíóúñü]+/g) || [];
+    const es = words.filter(w => /^(qué|cómo|cuándo|dónde|cuánto|cuál|por|para|quieres|cuéntame|podrías|puedes|tienes|has|una|un|tú|tu|tus|trabajar|experiencia|con|sobre|equipo|usado|manejas|empresa|ejemplo|y)$/.test(w)).length;
+    const en = words.filter(w => /^(what|why|when|where|how|which|can|could|would|do|did|you|your|tell|about|with|have|used|the|an|work|experience|team|example|and)$/.test(w)).length;
+    if (es !== en) return es > en ? 'es' : 'en';
+  }
+}
+
 function interviewPrompt(question, context = {}) {
   if (isMeetingLike(modeOf(context))) return buildSystem(context);
   const direct = /cu[aá]nt[oa]s?|desde cu[aá]ndo|pretensi[oó]n|disponibilidad|d[oó]nde vives|actualizado|how long|how many/i.test(question);
@@ -680,11 +698,14 @@ function interviewPrompt(question, context = {}) {
     ? 'Esta es una consulta puntual. Responde SOLO una frase, sin listas ni explicaciones. Da primero el dato confirmado. Si falta escribe [tu dato].'
     : 'No inventes logros, ahorros, mejoras, funciones ni tareas que no estén documentadas. Para ampliar aporta solo propuestas en condicional. Responde primero la pregunta actual. Si es una confirmación basta una frase. Para un problema técnico explica diagnóstico, pasos y cómo verificar el resultado.';
   const {cv,issues} = interview.evidence(context.cv,question);
-  const selected = {...context,cv};
+  const lang = context.callLang === 'multi' ? questionLanguage(question) : undefined;
+  const selected = {...context,cv,callLang:lang || context.callLang};
   if (direct) selected.responseFormat='full';
   if (/término dudoso/i.test(question)) return 'Pide aclarar el término dudoso en una sola pregunta, sin adivinar.';
   return [buildSystem(selected),interview.guidance(question,context.jd,context.prior),
-    issues.length?'Revisar antes de dar cifras: '+issues.slice(0,4).join('. '):'',rules].join('\n');
+    issues.length?'Revisar antes de dar cifras: '+issues.slice(0,4).join('. '):'',rules,
+    lang === 'es' ? 'IDIOMA OBLIGATORIO: responde solo en español natural, aunque la entrevista anterior fuera en inglés.' :
+    lang === 'en' ? 'Answer only in simple spoken English.' : ''].join('\n');
 }
 
 async function suggest(transcript, context, onDelta, signal) {
@@ -749,7 +770,9 @@ function buildPracticeQuestionPrompt(history, context) {
     ? turns.map((turn, i) => `${i + 1}. Pregunta: ${String(turn.question || '').slice(0, 500)}\nRespuesta: ${String(turn.answer || '').slice(0, 1500)}`).join('\n\n')
     : '(ninguna; inicia con una pregunta de presentación o motivación)';
   return [
-    'Actúa como entrevistador laboral senior. Formula UNA sola pregunta en español.',
+    (isEnglish(context) || context?.callLang === 'multi')
+      ? 'Actúa como entrevistador laboral senior. Formula UNA sola pregunta en inglés conversacional.'
+      : 'Actúa como entrevistador laboral senior. Formula UNA sola pregunta en español.',
     'Debe ser natural, concreta y pertinente al cargo y CV. Alterna motivación, experiencia, conducta, resolución de problemas y aspectos técnicos cuando corresponda.',
     'No repitas preguntas. Si la respuesta anterior permite profundizar, haz una repregunta útil.',
     'Devuelve exclusivamente la pregunta, sin saludo, numeración, explicación ni respuesta sugerida.',
