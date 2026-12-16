@@ -41,7 +41,7 @@ const sttViaGateway = (who) => services.stt === 'iamiko' && !sttBackup[who];
 // How each open connection was opened: Servicios may change while it runs,
 // and the gateway's Configure must never reach Deepgram (it closes on it).
 const connGateway = { them: false, me: false };
-const localAnswers = (who) => !connGateway[who] || services.chat !== 'iamiko';
+const localAnswers = (who) => (who === 'them' && !isMeeting()) || !connGateway[who] || services.chat !== 'iamiko';
 // Where a source connects when it is not the voice gateway.
 function directStt() {
   if (services.stt === 'custom') return { url: services.sttUrl, key: customSttKey, model: services.sttModel || 'nova-2', name: 'STT personalizado' };
@@ -229,6 +229,7 @@ function makeMsg(who, extraClass) {
   m.append(txt, whoEl);
   return { el: m, txt, whoEl };
 }
+let lastVoice = 0;
 function addFinal(who, text) {
   if (!window.Question.isBackchannel(text)) noteSpeech();
   dropInterim(who);
@@ -242,6 +243,8 @@ function addFinal(who, text) {
   }
   // The loop can span several finals, so the whole bubble is checked.
   b.text = window.Question.collapseRepeats(b.text + (b.text ? ' ' : '') + text);
+  b.finalAt = performance.now();
+  b.voiceAt = lastVoice && b.finalAt-lastVoice < 5000 ? lastVoice : null;
   b.txt.textContent = b.text;
   addChip(who, text, false);
   scheduleSessionLog();
@@ -343,6 +346,11 @@ const ansEmpty = () => (isClass()
   : 'Las sugerencias aparecerán aquí cuando el entrevistador haga una pregunta.');
 function renderAnswer() {
   const a = answers[view];
+  const hint = a?.done && !isMeeting() && a.who === 'them' ? window.Question.followUp(a.text) : '';
+  const details = el('followUp');
+  if (el('followUpText').textContent !== hint) details.open = false;
+  details.hidden = !hint;
+  el('followUpText').textContent = hint;
   el('prevAns').disabled = view <= 0;
   el('nextAns').disabled = view < 0 || view >= answers.length - 1;
   el('ansPos').textContent = a ? (view + 1) + ' / ' + answers.length : '';
@@ -502,18 +510,46 @@ function onGatewaySuggestion(who, m) {
 // gateway's own suggestion fails. Same start → end/error/cancelled flow as the
 // gateway; a newer phrase cancels.
 let localSeq = 0;
+const timings = [];
+window.api.onAnswerText((id, partial) => {
+  const a = answers.find(x => x.id === id && !x.done);
+  if (!a) return;
+  a.text = partial;
+  if (answers[view] === a) {
+    if (partial.trim().length >= 3 && !isNoAnswer(partial.trim()) && isCompact()) setLayout('expanded');
+    renderAnswer();
+    if (a.timing) window.Question.observe(a.timing, partial, Math.round(performance.now()-a.origin), false);
+  }
+});
+function recordTiming(a, status, provider) {
+  if (!a?.timing) return;
+  const row = a.timing;
+  row.status = status;
+  row.provider = provider || services.chat;
+  row.end = Math.round(performance.now()-a.origin);
+  timings.push(row);
+  a.timing = null;
+  logEvent('Latencia desde voz estimada o STT final (ms) ' + JSON.stringify(window.Question.latency(timings)));
+}
 async function localAnswer(b, manual) {
   if (shots.length) return;
-  const tr = b.text;
+  const tr = isMeeting() || manual ? b.text : window.Question.interviewTurn(bubbles.slice(0, bubbles.indexOf(b)+1));
   if (!tr) return;
   const id = 'local-' + (++localSeq);
   answers.filter((a) => a.who === 'them' && !a.done && String(a.id).startsWith('local-'))
-    .forEach((a) => onGatewaySuggestion('them', { status: 'cancelled', id: a.id }));
+    .forEach(a => { recordTiming(a, 'cancelled'); removeAnswer(a); });
   if (manual) manualPending = true;
   onGatewaySuggestion('them', { status: 'start', id, transcript: tr, bubble: b });
   const recent = bubbles.filter((x) => x.who === 'them' && x.text).slice(-3).map((x) => x.text).join('\n');
   let r;
-  try { r = await window.api.suggest(recent || tr); } catch (err) { r = { ok: false, error: err.message || String(err) }; }
+  const active = answers.find(x => x.id === id);
+  if (!active) return;
+  active.origin = manual ? performance.now() : b.voiceAt ?? b.finalAt ?? performance.now();
+  if (!isMeeting()) active.timing = {stt:manual || !b.voiceAt ? null : Math.round(b.finalAt-b.voiceAt), request:Math.round(performance.now()-active.origin)};
+  const prior = isMeeting() ? [] : bubbles.slice(0, bubbles.indexOf(b)).slice(-12)
+    .filter(x => !window.Question.isBackchannel(x.text))
+    .map(x => ({who:x.who, text:window.Question.technicalText(x.text)}));
+  try { r = await window.api.suggest(isMeeting() ? recent || tr : tr, isMeeting() ? undefined : id, prior); } catch (err) { r = { ok: false, error: err.message || String(err) }; }
   if (r && r.provider && r.provider !== llmProviderSeen) {
     if (llmProviderSeen || r.provider !== 'iamiko') {
       logEvent('Respuestas con ' + (SERVICE_NAMES[r.provider] || r.provider) + (r.provider !== services.chat ? ' (respaldo)' : ''));
@@ -521,6 +557,9 @@ async function localAnswer(b, manual) {
     llmProviderSeen = r.provider;
   }
   if (!answers.some((a) => a.id === id && !a.done)) return; // cancelled meanwhile
+  if (active.timing && r?.ok && answers[view] === active)
+    window.Question.observe(active.timing, r.text, Math.round(performance.now()-active.origin), true);
+  recordTiming(active, r?.ok ? 'end' : 'error', r?.provider);
   onGatewaySuggestion('them', r && r.ok
     ? { status: 'end', id, suggestion: r.text }
     : { status: 'error', id, message: (r && r.error) || 'error' });
@@ -755,7 +794,10 @@ async function startPipeline(stream, conn, echoGate = false) {
   node.port.onmessage = (ev) => {
     const m = ev.data;
     if (m.pcm) conn.send(m.pcm);
-    else if (m.level != null) feedMeter(m.level);
+    else if (m.level != null) {
+      if (conn === conns.them && m.level > 0.008) lastVoice = performance.now();
+      feedMeter(m.level);
+    }
   };
   src.connect(node);
   node.connect(silent).connect(ctx.destination);
@@ -1422,6 +1464,12 @@ async function selectHistory(id) {
   if (histSelected !== id) return;
   if (!r || !r.ok) { setHistStatus(r && r.error || 'No se pudo abrir', true); return; }
   histDoc = addQuestionsTab(splitAnswersTab(r));
+  const review = window.Question.review(histDoc.files[TRANSCRIPT_TAB] || '', histDoc.files[HIST_ANSWERS_TAB]);
+  if (review) {
+    HIST_TABS.practiceReview = 'Para practicar';
+    histDoc.files.practiceReview = review;
+    histDoc.info.files.push('practiceReview');
+  }
   const info = r.info;
   el('histEmpty').hidden = true;
   el('histView').hidden = false;
@@ -1529,6 +1577,8 @@ async function saveSessionLog() {
 
 async function clearAll() {
   const saved = await saveSessionLog();
+  lastVoice = 0;
+  timings.length = 0;
   bubbles = []; openBubble.them = openBubble.me = null; interimEl.them = interimEl.me = null;
   txList.querySelectorAll('.msg').forEach((m) => m.remove());
   txEmpty(true);

@@ -225,5 +225,93 @@
     return out;
   }
 
-  return { needsAnswer, isOnlyTagQuestion, isAskedQuestion, isClearQuestionEnd, isBackchannel, isRepeatedAnswer, isEcho, tidyAnswer, collapseRepeats, extractQuestions };
+  function technicalText(text) {
+    return text.replace(/\bdatadoc\b/gi,'Datadog')
+      .replace(/\b(?:con[ií]a|con io|io) (generativa|tradicional)\b/gi,(_,kind)=>'con IA '+kind)
+      .replace(/\brap\b/gi,m=>/vectoriz|embedding|agentes|llm/i.test(text)?'RAG':m)
+      .replace(/\b(?:DCP|estrategias de Cuba)\b/gi,m=>m+' [término dudoso, pedir aclaración]');
+  }
+  function interviewTurn(turns) {
+    const last = turns.at(-1);
+    if (!last) return '';
+    let q = technicalText(last.text.trim());
+    const previous = turns.at(-2);
+    const unfinished = /(?:has trabajado|tienes experiencia (?:con|en)|puedes explicar|cuanto tiempo llevas con|cómo resolverías|cómo harías para)[?.,… ]*$/i;
+    if (previous?.who === 'them' && last.time - previous.time < 20000 && unfinished.test(previous.text)) {
+      q = previous.text.replace(/[?.,… ]+$/, '') + ' ' + q;
+    }
+    if (unfinished.test(q) || isBackchannel(q) || isOnlyTagQuestion(q)) return '';
+    if (/^(?:hola[,. ]*)?¿?(?:me escuchas|se escucha bien|cómo estás|qué tal|can you hear me)[?!. ]*$/i.test(q)) return '';
+    if (/¿?qué (?:estamos buscando|buscamos|están buscando ellos)\?\s*(?:pues |una? )/i.test(q) && !/\?.+\?/.test(q)) return '';
+    if (/^(?:te (?:cuento|comento|explico)|vamos a ver|te voy a comentar)\b/i.test(q) && !q.includes('?')) return '';
+    return needsAnswer(q) || /^(?:ok[,. ]*)?con IA (?:tradicional|generativa)/i.test(q) || /^(?:y con |y en |diseña |implementa |resuelve |tell me |describe |explain |how |what |can you )/i.test(q) ||
+      /\b(?:cuanto|cuantos|cuanta|cuantas|cuando) (?:de|tiempo|lleva|años|experiencia)/i.test(q) ? q : '';
+  }
+
+  function latency(rows) {
+    const result = {};
+    for (const provider of new Set(rows.map(r => r.provider))) {
+      const group = rows.filter(r => r.provider === provider);
+      const stats = { total: group.length, errors: group.filter(r => r.status === 'error').length,
+        cancelled: group.filter(r => r.status === 'cancelled').length };
+      for (const field of ['stt','request','first','sentence','end']) {
+        const values = group.filter(r => r.status === 'end').map(r => r[field]).filter(Number.isFinite).sort((a,b) => a-b);
+        const p = n => values[Math.ceil(values.length*n)-1] ?? null;
+        stats[field] = { n:values.length, p50:p(.5), p95:p(.95) };
+      }
+      result[provider] = stats;
+    }
+    return result;
+  }
+
+  function observe(row, text, now, final) {
+    if (!text || /^[—\s.-]*$/.test(text)) return;
+    row.first ??= now;
+    if (final || /[.!?](?:\s|$)|\n/.test(text)) row.sentence ??= now;
+  }
+
+  function followUp(text) {
+    if (/rag|vectoriz|embedding/i.test(text)) return '¿Cómo separarías un error de recuperación de uno de generación?';
+    if (/pipeline|despliegue|ci\/cd/i.test(text)) return '¿Qué señal te haría revertir el despliegue?';
+    if (/latencia|caché|cache/i.test(text)) return '¿Con qué métrica comprobarías la mejora?';
+    if (/arquitectura|microservicio/i.test(text)) return '¿Qué alternativa descartaste y por qué?';
+    return '';
+  }
+
+  function review(md, suggestions) {
+    if (!/^# Entrevista/m.test(md)) return '';
+    const answers=String(suggestions||'').split(/^### /m).slice(1).map(s=>{
+      const [,time,question,body]=s.match(/\[(\d\d:\d\d:\d\d)\].*?\n\s*> ([^\n]+)\n+([\s\S]*)/)||[];
+      return {time,question,body};
+    });
+    const samples=[];
+    let current;
+    for (const [,time,who,text] of md.matchAll(/^\*\*\[(\d\d:\d\d:\d\d)\] ([^:]+):\*\* (.+)$/gm)) {
+      if (who==='Yo') {
+        if (current && !isBackchannel(text)) current.spoken.push(text);
+      } else if (!isBackchannel(text)) {
+        current=null;
+        if (!interviewTurn([{text}])) continue;
+        current={time,text,spoken:[],suggested:answers.find(a=>a.time===time || a.question===text)?.body};
+        samples.push(current);
+      }
+    }
+    return samples.filter(s=>s.spoken.length).map(s=>{
+      const spoken=s.spoken.join(' ');
+      const duration=/cu[aá]nt|desde cu[aá]ndo/i.test(s.text);
+      const date=spoken.match(/(?:desde (?:\w+ de )?(?:19|20)\d\d|(?:\d+|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez) años?)/i);
+      const technical=/arquitectura|técnic|cómo|diseñ/i.test(s.text);
+      const advice=duration?'Abre con el periodo confirmado para que se entienda la duración.':
+        technical?'Justifica la decisión y explica cómo comprobarías el resultado.':'Haz visible tu aporte con un ejemplo y un resultado comprobable.';
+      const draft=duration?(date?date[0]:'[periodo confirmado]')+'. En ese tiempo trabajé en [ejemplo relacionado].':
+        technical?'Elegiría [opción] porque [restricción]. Lo validaría con [métrica].':
+        'Mi aporte fue [acción concreta]. El resultado fue [evidencia comprobable].';
+      const score=Number(duration&&!date)*3+Number(!s.suggested)+Number(spoken.length>450);
+      return {score,body:['### '+s.time+' · '+s.text,'Dijiste «'+spoken.slice(0,450)+'»',
+        'Sugerencia registrada · '+(s.suggested?.trim().slice(0,300)||'Sin coincidencia'),
+        advice,'Guion para completar · '+draft].join('\n\n')};
+    }).sort((a,b)=>b.score-a.score).slice(0,3).map(x=>x.body).join('\n\n');
+  }
+
+  return { followUp, review, technicalText, interviewTurn, latency, observe, needsAnswer, isOnlyTagQuestion, isAskedQuestion, isClearQuestionEnd, isBackchannel, isRepeatedAnswer, isEcho, tidyAnswer, collapseRepeats, extractQuestions };
 });

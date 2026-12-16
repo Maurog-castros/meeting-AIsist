@@ -231,9 +231,10 @@ test('entrevista: mis respuestas reales van al contexto como fuente principal y 
   assert.doesNotMatch(without, /=== MIS RESPUESTAS REALES/);
 });
 
-test('entrevista: respuestas detalladas (1200+) piden mínimo 1000 caracteres y viñetas de alto impacto', () => {
+test('entrevista: respuestas detalladas (1200+) adaptan el largo y conservan viñetas de alto impacto', () => {
   const long = buildSystem({ mode: 'interview', cv: 'CV', responseChars: 1500, responseFormat: 'script' });
-  assert.match(long, /entre 1000 y 1500 caracteres/);
+  assert.match(long, /1500 caracteres. Sin mínimo/);
+  assert.match(long, /empieza por el dato confirmado/);
   assert.match(long, /alto impacto/);
   assert.doesNotMatch(long, /máximo 20 palabras/);
   const short = buildSystem({ mode: 'interview', cv: 'CV', responseChars: 600, responseFormat: 'script' });

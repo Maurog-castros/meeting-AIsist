@@ -758,10 +758,13 @@ ipcMain.handle('gateway-config', (_e, resetHistory, role) => ({
 }));
 
 // Practice mode: model answer for the current question (local LLM call).
-ipcMain.handle('suggest', async (_e, transcript) => {
+ipcMain.handle('suggest', async (_e, transcript, id, prior) => {
   try {
-    const text = await llm.suggest(transcript, llmContext());
-    return { ok: true, text, provider: llm.chatProviderStatus().provider };
+    const live = {...llmContext(), prior:Array.isArray(prior) ? prior.slice(-12) : []};
+    const text = await llm.suggest(transcript, live, id ? partial => {
+      if (!_e.sender.isDestroyed()) _e.sender.send('answer-text', id, partial);
+    } : undefined);
+    return { ok: true, text, provider: live.mode === 'interview' && require('./interview').unsupported(transcript,live) ? 'local' : llm.chatProviderStatus().provider };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }

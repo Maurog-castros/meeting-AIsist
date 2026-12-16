@@ -106,7 +106,7 @@ function formatRulesFor(context) {
       '- No uses viñetas, listas, encabezados ni numeración.',
     ],
     script: [
-      '- FORMATO: SIEMPRE empieza con una frase inicial natural (sin viñeta) que responde directo, y luego una lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
+      '- FORMATO: Para preguntas abiertas empieza con una frase inicial natural (sin viñeta) que responde directo, y luego una lista de 2-4 viñetas breves; cada viñeta comienza con "• ".',
       '- Cada viñeta debe expresar una sola idea fácil de decir en voz alta, en máximo 20 palabras.',
       KEYWORD_RULE,
     ],
@@ -120,8 +120,8 @@ function formatRulesFor(context) {
     // Detailed answers: the short-bullet limits above would cap them far
     // below the floor, so they are replaced by fuller, high-impact lines.
     rules.splice(0, 2, format === 'script'
-      ? '- FORMATO: empieza con 2 o 3 frases iniciales (sin viñeta) que responden directo y con seguridad, y luego 4 a 6 viñetas; cada viñeta comienza con "• ".'
-      : '- FORMATO: lista de 5 a 7 viñetas; cada viñeta comienza con "• ".',
+      ? '- FORMATO: para preguntas abiertas empieza con una frase directa y añade solo las viñetas necesarias; cada viñeta comienza con "• ".'
+      : '- FORMATO: para preguntas abiertas, usa solo las viñetas necesarias; cada viñeta comienza con "• ".',
     '- Cada viñeta es una frase completa de alto impacto (15 a 35 palabras): verbo de acción en primera persona + qué hice + con qué + para qué o con qué resultado. Fácil de decir en voz alta.');
   }
   if (context && context.responseStar === true) {
@@ -416,8 +416,10 @@ function buildInstructions(context, role) {
   const hasCv = !!String(context && context.cv || '').trim();
   const hasMyAnswers = !!normalizeMyAnswers(context && context.myAnswers);
   const responseChars = normalizeResponseChars(context && context.responseChars);
-  const minChars = candidate ? 0 : minResponseChars(responseChars);
-  const responseInstructions = instructionsFor(context);
+
+  const responseInstructions = instructionsFor(context)
+    .replace(/\bDETALLADA\s*\(\d+ a \d+ caracteres\)/gi, 'adaptada a la pregunta')
+    .replace(/^- Siempre: 2 o 3 frases iniciales.*$/gm, '');
   const formatRules = formatRulesFor(context);
   const header = candidate
     ? [
@@ -456,12 +458,10 @@ function buildInstructions(context, role) {
   return [
     ...header,
     '- Concreta y natural. Sin relleno, preámbulos, jerga corporativa ni datos inventados.',
-    minChars
-      ? `- Largo: entre ${minChars} y ${responseChars} caracteres cuando respondes (nunca menos de ${minChars}; el "—" no tiene mínimo). Termina la idea antes del máximo.`
-      : `- Límite estricto: ${responseChars} caracteres. Termina la idea antes de alcanzar el límite.`,
+    '- Límite estricto: ' + responseChars + ' caracteres. Sin mínimo.',
     '- NUNCA inventes empresas, proyectos, cifras, porcentajes ni tecnologías como experiencia propia si no aparecen en el CV ni en MIS RESPUESTAS REALES (explicar cómo se usa una tecnología sí está permitido).',
     '- NUNCA inventes datos personales del candidato (pretensión de renta, disponibilidad o fecha de ingreso, si está en otros procesos de selección, por qué dejó un trabajo, nombres de personas con quienes habló): escribe "[tu dato]" para que el candidato lo complete. Ante ese tipo de pregunta, responde con una sola viñeta breve con "[tu dato]".',
-    candidate ? null : '- Si preguntan si has trabajado con una tecnología, nube o herramienta: si aparece en el CV, en MIS RESPUESTAS REALES o en las INSTRUCCIONES PERSONALES, responde que sí con lo que ahí dice. Si no aparece en ninguno, no la niegues ni inventes experiencia: di "no la he usado directamente, pero conozco sus conceptos" y conecta con lo transferible que sí está en el CV.',
+    candidate ? null : '- Si preguntan si has trabajado con una tecnología, nube o herramienta: solo confirma experiencia si hay evidencia explícita de uso real. Si falta evidencia, no la niegues ni inventes experiencia, usa el condicional y conecta con conocimientos transferibles.',
     '- No extrapoles el CV: un curso o certificación no es experiencia laboral (una certificación de Azure ML no es "trabajé con Azure"), y una cifra solo se usa en el logro donde aparece.',
     hasCv || candidate
       ? null
@@ -472,9 +472,10 @@ function buildInstructions(context, role) {
     responseInstructions || null,
     responseInstructions ? [
       'Aplica estas instrucciones. En cantidad de viñetas, largo de cada viñeta y estructura (STAR, X-Y-Z) mandan sobre las reglas de FORMATO anteriores.',
-      'No mandan sobre el límite de caracteres ni sobre la prohibición de inventar: si permiten aproximar una cifra, hazlo solo como rango creíble sobre un logro que sí está en el CV.',
+      'No mandan sobre el límite de caracteres ni sobre la prohibición de inventar: nunca aproximes cifras sin respaldo.',
       'Nunca pongas dos marcadores de viñeta seguidos ("• •").',
     ].join('\n') : null,
+    candidate ? null : 'Prioridad máxima sobre formato y ejemplos: confirma en una frase sin viñetas. Si piden duración, disponibilidad o cantidad, empieza por el dato confirmado y termina sin repetirlo. Si falta, muestra [tu dato] y pide precisión. Para diagnósticos técnicos incluye causa probable, pasos y verificación. Para arquitectura compara opciones y justifica la decisión. Amplía solo cuando aporte valor.',
     ...englishRules(context, 'answer'),
     'Si la intervencion NO es una pregunta ni requiere respuesta, responde EXACTAMENTE con "—".',
   ].filter((line) => line !== null).join('\n');
@@ -671,14 +672,31 @@ async function readCompletion(r, onDelta) {
 
 // onDelta(partialText) receives the answer as it is generated (already
 // length-limited); signal (AbortSignal) cancels a stale request.
+const interview = require('./interview');
+function interviewPrompt(question, context = {}) {
+  if (isMeetingLike(modeOf(context))) return buildSystem(context);
+  const direct = /cu[aá]nt[oa]s?|desde cu[aá]ndo|pretensi[oó]n|disponibilidad|d[oó]nde vives|actualizado|how long|how many/i.test(question);
+  const rules = direct
+    ? 'Esta es una consulta puntual. Responde SOLO una frase, sin listas ni explicaciones. Da primero el dato confirmado. Si falta escribe [tu dato].'
+    : 'No inventes logros, ahorros, mejoras, funciones ni tareas que no estén documentadas. Para ampliar aporta solo propuestas en condicional. Responde primero la pregunta actual. Si es una confirmación basta una frase. Para un problema técnico explica diagnóstico, pasos y cómo verificar el resultado.';
+  const {cv,issues} = interview.evidence(context.cv,question);
+  const selected = {...context,cv};
+  if (direct) selected.responseFormat='full';
+  if (/término dudoso/i.test(question)) return 'Pide aclarar el término dudoso en una sola pregunta, sin adivinar.';
+  return [buildSystem(selected),interview.guidance(question,context.jd,context.prior),
+    issues.length?'Revisar antes de dar cifras: '+issues.slice(0,4).join('. '):'',rules].join('\n');
+}
+
 async function suggest(transcript, context, onDelta, signal) {
   const c = cfg();
   if (!c.hasKey) throw new Error('token missing');
   const meeting = isMeetingLike(modeOf(context));
+  const safe = !meeting && Array.isArray(context?.prior) && interview.unsupported(transcript, context || {});
+  if (safe) return limitResponse(safe, normalizeResponseChars(context?.responseChars));
   const responseChars = meeting ? 900 : normalizeResponseChars(context && context.responseChars);
   const body = {
     messages: [
-      { role: 'system', content: buildSystem(context) },
+      { role: 'system', content: interviewPrompt(transcript, context) },
       { role: 'user', content: (modeOf(context) === 'class' ? 'CLASE (reciente):\n' : meeting ? 'CONVERSACIÓN (reciente):\n' : 'ENTREVISTADOR (reciente):\n') + transcript },
     ],
     temperature: 0.3,
@@ -1066,6 +1084,7 @@ async function suggestFromScreenshot(imageDataUrl, opts, context, onDelta, signa
 }
 
 module.exports = {
+  interviewPrompt,
   normalizeSttLang,
   normalizeCallLang,
   sttLangFor,

@@ -4,7 +4,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
   config: () => ipcRenderer.invoke('config'),
-  suggest: (transcript) => ipcRenderer.invoke('suggest', transcript),
+  suggest: (transcript, id, prior) => ipcRenderer.invoke('suggest', transcript, id, prior),
+  onAnswerText: cb => ipcRenderer.on('answer-text', (_e, id, text) => cb(id, text)),
   setCallLang: (lang) => ipcRenderer.invoke('set-call-lang', lang),
   gatewayConfig: (resetHistory, role) => ipcRenderer.invoke('gateway-config', resetHistory, role),
   practiceQuestion: (history) => ipcRenderer.invoke('practice-question', history),

@@ -148,6 +148,8 @@
   #ansPane.mine .ans-content li::marker { color:var(--mine); }
   #app.meeting #ansPane.mine .ans-title::before { content:"LO QUE DIJISTE"; }
   #app.meeting .ans-title:not(:empty)::before { content:"LO QUE SE DIJO"; display:block; margin-bottom:3px; font-size:10px; font-weight:700; letter-spacing:.09em; color:var(--mut); }
+  #followUp { font-size:12px; max-width:55%; cursor:pointer; overflow-wrap:anywhere; }
+  #followUp[hidden] { display:none; }
   #ansPane.mine #ansMeta { color:var(--mine); }
   .msg.me .q { color:var(--mine); }
   ::-webkit-scrollbar { width:8px; height:8px; }
@@ -437,6 +439,7 @@
           <div id="ans" class="ans-content empty">Las sugerencias aparecerán aquí cuando el entrevistador haga una pregunta.</div>
         </div>
         <div class="ans-foot">
+          <details id="followUp" hidden><summary>Posible repregunta</summary><span id="followUpText"></span></details>
           <button id="copyAns" class="icon" title="Copiar respuesta" aria-label="Copiar respuesta" disabled>⧉</button>
           <span class="spacer"></span>
           <span id="ansMeta" class="muted"></span>
