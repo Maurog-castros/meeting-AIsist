@@ -64,6 +64,8 @@ $boot = [
         'is_free'    => (bool) $session['is_free'],
     ],
     'prefs'       => $prefs,
+    'voice_lab' => (bool)cfg('voice_lab',false),
+    'explicit_auto' => array_key_exists('auto_answer', (array)json_decode((string)($session['prefs'] ?? ''), true)),
     'free_limit'  => (int) cfg('free_session_minutes', 10) * 60,
     'files'       => array_map(fn($f) => ['id' => (int) $f['id'], 'kind' => $f['kind'], 'name' => $f['original_name']], $userFiles),
     'history'     => $history,

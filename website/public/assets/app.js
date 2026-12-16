@@ -86,16 +86,111 @@
   }
   form?.addEventListener('change', (e) => { if (e.target.name === 'kind') applyKind(); });
   applyKind();
+  let step=1, submitting=false, nextAt=0;
+  const wizard = matchMedia('(max-width:760px), (pointer:coarse)');
+  if (form) {
+    const options=$('#wizard-options'), submit=$('button[type=submit]',form);
+    const language=form.language.closest('label'), owner=language.parentElement;
+    const fields=[...form.children].filter(el=>!el.matches('.modal-head,.modal-foot,#wizard-options'));
+    function changeStep(n) {
+      step=n;
+      const second=wizard.matches && step===2;
+      if(second) options.prepend(language);
+      else owner.prepend(language);
+      for(const el of fields) el.hidden=second;
+      if(!second) applyKind();
+      options.hidden=$('#step-back').hidden=!second;
+      $('#step-label').textContent=wizard.matches ? '· '+n+' de 2' : '';
+      submit.textContent=wizard.matches && !second?'Continuar':'Crear sesión';
+      form.scrollTop=0;
+    }
+    wizard.addEventListener('change',()=>changeStep(1));
+    $('#step-back').onclick=()=>changeStep(1);
+    form.closest('.modal').addEventListener('click',e=>{
+      if(e.target.closest('[data-close]')) {
+        form.reset();
+        $('#match-results').replaceChildren();
+        changeStep(1);
+      }
+    });
+    changeStep(1);
+    const requirements=$('#requirements'), result=$('#match-results');
+    let resume='', version=0;
+    const norm=t=>t.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+      .replace(/\bamazon web services\b/g,'aws').replace(/\bgoogle cloud platform\b/g,'gcp')
+      .replace(/\bk8s\b/g,'kubernetes').replace(/\s+/g,' ').trim();
+    function compare() {
+      result.replaceChildren();
+      const terms=[...new Set(requirements.value.split(/[,;\n]/).map(norm).filter(Boolean))].slice(0,100);
+      if(!terms.length || !resume) {result.textContent='Elige un CV con texto e indica los requisitos.';return;}
+      const sentences=resume.split(/\n+/).filter(Boolean).map(s=>[s,norm(s)]);
+      let found=0;
+      const list=document.createElement('div');
+      for(const term of terms) {
+        const escaped=term.replace(/[.*+?^$#{}()|[\]\\]/g,'\\$&');
+        const pattern=new RegExp('(?:^|[^a-z0-9])'+escaped+'(?=$|[^a-z0-9])');
+        const evidence=sentences.find(([,s])=>pattern.test(s))?.[0];
+        const item=document.createElement(evidence?'details':'p');
+        if(evidence) {
+          found++;
+          const label=document.createElement('summary');
+          label.textContent='✓ '+term;
+          item.append(label,document.createTextNode(evidence.slice(0,500)));
+        } else item.textContent='Sin evidencia · '+term;
+        list.append(item);
+      }
+      const bar=document.createElement('progress');
+      bar.max=terms.length; bar.value=found;
+      result.append(Math.round(found*100/terms.length)+' % · '+found+' de '+terms.length+' términos',bar,list);
+    }
+    async function readCV() {
+      const id=form.resume_file_id.value, seq=++version;
+      resume=''; compare();
+      if(!id) return;
+      try {
+        const r=await api('resume_text',{id});
+        if(seq===version && id===form.resume_file_id.value) {resume=r.text;compare();}
+      } catch(err){toast(err.message,true);}
+    }
+    form.resume_file_id.onchange=readCV;
+    requirements.oninput=compare;
+    $('#use-notes').onclick=()=>{requirements.value=form.notes.value;compare();};
+    form.oninput=()=>{$('#job-summary').textContent=[form.role.value,form.notes.value].filter(Boolean).join(' · ');};
+    form.onreset=()=>{version++;resume='';$('#job-summary').textContent='';};
+    form.addEventListener('submit',async e=>{
+      if(!wizard.matches || step!==1) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      nextAt=Date.now()+500;
+      changeStep(2);
+      const select=$('#new-model'), prior=select.value;
+      select.replaceChildren(new Option('Predeterminado',''));
+      try {
+        const r=await api('models');
+        for(const m of r.models) if(m!==r.default)select.add(new Option(m,m));
+        select.value=[...select.options].some(o=>o.value===prior)?prior:'';
+        $('#vision-model').textContent='Texto predeterminado · '+r.default+' · Visión · '+(r.vision||'modelo seleccionado');
+      } catch {$('#vision-model').textContent='Catálogo no disponible. Se usará el modelo predeterminado.';}
+    });
+  }
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (submitting || Date.now()<nextAt) return;
+    submitting=true;
     const btn = $('button[type=submit]', form);
     btn.disabled = true;
     try {
       const data = Object.fromEntries(new FormData(form));
+      if(wizard.matches) data.prefs={
+        model:$('#new-model').value, instructions:$('#new-instructions').value, format:$('#new-format').value,
+        tone:$('#new-tone').value, length:$('#new-length').value, auto_answer:$('#new-auto').checked,
+        save_transcript:$('#new-save').checked
+      };
       const r = await api('create_session', data);
       location.href = '/?view=' + r.kind;
     } catch (err) {
       toast(err.message, true);
+      submitting=false;
       btn.disabled = false;
     }
   });
@@ -218,16 +313,43 @@
   // ---------- uploads ----------
   // PDF text is extracted here (pdf.js) so the AI can use the CV as context.
   const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
-  async function pdfText(file) {
+  async function pdfText(file, progress=()=>{}) {
     const pdfjs = await import(PDFJS + 'pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
     const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
     const pages = [];
     for (let i = 1; i <= Math.min(doc.numPages, 40); i++) {
       const c = await (await doc.getPage(i)).getTextContent();
+      progress(i,doc.numPages);
       pages.push(c.items.map((it) => it.str + (it.hasEOL ? '\n' : ' ')).join(''));
     }
+    await doc.destroy();
     return pages.join('\n\n').replace(/[ \t]+\n/g, '\n').trim();
+  }
+
+  function reviewPdf(file) {
+    const dialog=document.createElement('dialog');
+    dialog.className='pdf-review';
+    dialog.innerHTML='<h2>Revisar texto del CV</h2><p role="status">Leyendo PDF…</p><progress></progress><label class="field">Revisa las secciones, los empleos, las fechas y las habilidades. Puedes corregir o pegar el texto.<textarea rows="12" maxlength="200000" disabled></textarea></label><small>Se guardarán el archivo original y el texto revisado.</small><div class="modal-foot"><button class="btn">Cancelar</button><button class="btn btn-green" disabled>Confirmar y subir</button></div>';
+    document.body.append(dialog);
+    const txt=$('textarea',dialog), bar=$('progress',dialog), status=$('p',dialog);
+    const [cancel,confirm]=$$('button',dialog);
+    return new Promise(resolve=>{
+      cancel.onclick=()=>dialog.close();
+      confirm.onclick=()=>dialog.close('yes');
+      dialog.onclose=()=>{resolve(dialog.returnValue==='yes'?txt.value.trim():null);dialog.remove();};
+      txt.oninput=()=>{confirm.disabled=!txt.value.trim();};
+      dialog.showModal();
+      pdfText(file,(page,count)=>{
+        bar.max=Math.min(40,count);bar.value=page;
+        status.textContent='Leyendo página '+page+' de '+count;
+        if(count>40)bar.dataset.truncated='1';
+      }).then(text=>{
+        txt.value=text.slice(0,200000);
+        status.textContent=!text?'Sin texto legible. Si es un escaneo, pega el contenido.':bar.dataset.truncated||text.length>200000?'Extracción parcial. Revisa el límite de 40 páginas y 200 000 caracteres.':'Texto extraído. Comprueba el orden de las columnas antes de subir.';
+      }).catch(()=>{status.textContent='No se pudo abrir el PDF. Si está protegido, usa una copia legible o pega el texto.';})
+        .finally(()=>{bar.hidden=true;txt.disabled=false;txt.oninput();});
+    });
   }
 
   async function upload(file, kind) {
@@ -236,15 +358,19 @@
     const fd = new FormData();
     fd.append('file', file);
     fd.append('kind', kind);
-    toast('Subiendo ' + file.name + '…');
-    if (/\.pdf$/i.test(file.name)) {
+    if (kind==='resume' && /\.pdf$/i.test(file.name)) {
+      const text=await reviewPdf(file);
+      if(!text)return;
+      fd.append('text',text);
+    } else if (/\.pdf$/i.test(file.name)) {
       try { fd.append('text', await pdfText(file)); }
       catch (err) { console.warn('pdf text', err); toast('No se pudo leer el texto del PDF; se sube igual', true); }
     }
+    toast('Subiendo ' + file.name + '…');
     try { await api('upload_file', fd, true); location.reload(); }
     catch (err) { toast(err.message, true); }
   }
-  $$('[data-upload]').forEach((inp) => inp.addEventListener('change', () => upload(inp.files[0], inp.dataset.upload)));
+  $$('[data-upload]').forEach((inp) => inp.addEventListener('change', () => { const file=inp.files[0]; inp.value=''; upload(file, inp.dataset.upload); }));
   $$('[data-drop]').forEach((zone) => {
     ['dragenter', 'dragover'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('over'); }));
     ['dragleave', 'drop'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.remove('over'); }));

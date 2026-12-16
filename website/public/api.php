@@ -64,16 +64,25 @@ switch ($action) {
             $st->execute([$resume, $uid]);
             $resume = $st->fetchColumn() ? $resume : null;
         }
+        $initial = null;
+        if (isset($in['prefs']) && is_array($in['prefs'])) {
+            $allowed = array_flip(['auto_answer','save_transcript','model','format','length','tone','instructions']);
+            $initial = array_intersect_key($in['prefs'], $allowed);
+            if (!empty($initial['model']) && !in_array($initial['model'], $_SESSION['models_cache'] ?? [], true)) {
+                out(['error'=>'Modelo no disponible. Elige el predeterminado.'],422);
+            }
+            $initial = json_encode(array_intersect_key(clean_prefs($initial), $initial));
+        }
         $pdo->prepare(
-            'INSERT INTO call_sessions (user_id, kind, company, role, language, notes, resume_file_id, is_free)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO call_sessions (user_id, kind, company, role, language, notes, resume_file_id, is_free, prefs)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $uid, $kind, mb_substr($company, 0, 120),
             mb_substr(trim((string) ($in['role'] ?? '')), 0, 160) ?: null,
             $lang,
             mb_substr(trim((string) ($in['notes'] ?? '')), 0, 6000) ?: null,
             $resume,
-            $ctx['is_free'] ? 1 : 0,
+            $ctx['is_free'] ? 1 : 0, $initial,
         ]);
         $newId = (int) $pdo->lastInsertId();
         if (is_meeting_kind($kind) && isset($in['user_name'])) {
@@ -115,6 +124,14 @@ switch ($action) {
         $pdo->prepare('UPDATE memory_items SET done = 0, done_at = NULL, done_session_id = NULL WHERE user_id = ? AND done_session_id = ?')->execute([$uid, $s['id']]);
         $pdo->prepare('DELETE FROM call_sessions WHERE id = ?')->execute([$s['id']]);
         out(['ok' => true]);
+
+    case 'resume_text':
+        header('Cache-Control: private, no-store');
+        $st = $pdo->prepare("SELECT text_content FROM user_files WHERE id = ? AND user_id = ? AND kind = 'resume'");
+        $st->execute([(int) ($in['id'] ?? 0), $uid]);
+        $text = $st->fetchColumn();
+        if ($text === false) out(['error'=>'CV no disponible'],404);
+        out(['ok'=>true,'text'=>(string) $text]);
 
     case 'upload_file':
         $kind = ($in['kind'] ?? '') === 'resume' ? 'resume' : 'document';
@@ -161,31 +178,56 @@ switch ($action) {
         out(['ok' => true]);
 
     case 'stt_config':
-        // The browser opens the realtime STT WebSocket itself (shared hosting
-        // can't proxy WebSockets), so it needs the gateway token.
-        $token = (string) cfg('stt_token', '');
-        if ($token === '') {
-            out(['error' => 'Falta stt_token en config.php del servidor'], 503);
+        header('Cache-Control: private, no-store');
+        $s = $ownSession((int) ($in['id'] ?? 0));
+        if ($s['status'] !== 'live' || !in_array($s['kind'], $ctx['kinds'], true)) {
+            out(['error' => 'Se requiere una sesión activa de tu cuenta.'], 403);
         }
-        out([
-            'ok'    => true,
-            'url'   => rtrim((string) cfg('stt_url', 'wss://stt.iamiko.cl/v1/listen'), '/'),
-            'token' => $token,
-            'model' => (string) cfg('stt_model', 'nova-2'),
-        ]);
+        $minutes = (int) cfg('free_session_minutes', 10);
+        if ($s['is_free'] && $minutes > 0 && time() - strtotime($s['started_at']) >= 60 * $minutes) {
+            out(['error' => 'Se acabó el tiempo de la sesión gratis.'], 403);
+        }
+        $issuer = (string)cfg('stt_grant_url','');
+        $url = rtrim((string)cfg('stt_url','wss://stt.iamiko.cl/v1/listen'),'/');
+        if (parse_url($url, PHP_URL_SCHEME) !== 'wss') out(['error'=>'La transcripción requiere WSS.'],503);
+        $master = (string)cfg('stt_token','');
+        if ($issuer !== '') {
+            require_once dirname(__DIR__).'/asistente-app/stt_grant.php';
+            $expiry = time()+60;
+            if ($s['is_free'] && $minutes>0) $expiry = min($expiry,strtotime($s['started_at'])+60*$minutes);
+            try {
+                $grant = request_stt_grant($issuer,(string)cfg('stt_grant_secret',''),[
+                    'user_id'=>(int)$uid, 'session_id'=>(int)$s['id'], 'expires_at'=>$expiry,
+                    'scope'=>'transcribe', 'nonce'=>bin2hex(random_bytes(16)),
+                ]);
+                if (hash_equals($master,$grant['token'])) throw new RuntimeException('Invalid token');
+            } catch (Throwable $e) {
+                out(['error'=>'No se pudo autorizar el audio. Reintenta o continúa por texto.'],503);
+            }
+        } elseif (cfg('stt_require_grant',false) || $master === '') {
+            out(['error'=>'Falta habilitar la autorización temporal de audio. Continúa por texto.'],503);
+        } else {
+            // Compatibility for existing installations until their gateway supports grants.
+            $grant = ['token'=>$master];
+        }
+        out(['ok'=>true,'url'=>$url,'model'=>(string)cfg('stt_model','nova-2')] + $grant);
 
     case 'models':
         $g = gateway();
-        $models = $_SESSION['models_cache'] ?? null;
+        $models = ($_SESSION['models_until'] ?? 0) > time() ? ($_SESSION['models_cache'] ?? []) : [];
+        if (!$models) unset($_SESSION['models_cache']);
         if (!$models && $g['token'] !== '') {
             $ch = curl_init($g['base'] . '/models');
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_HTTPHEADER => ['X-Iamiko-Token: ' . $g['token']]]);
             $j = json_decode((string) curl_exec($ch), true);
             curl_close($ch);
             $models = array_values(array_filter(array_map(fn($m) => is_array($m) ? ($m['id'] ?? $m['name'] ?? null) : $m, $j['data'] ?? $j['models'] ?? [])));
-            if ($models) $_SESSION['models_cache'] = $models;
+            if ($models) {
+                $_SESSION['models_cache'] = $models;
+                $_SESSION['models_until'] = time()+600;
+            }
         }
-        out(['ok' => true, 'default' => $g['model'], 'models' => $models ?: [$g['model']]]);
+        out(['ok' => true, 'default' => $g['model'], 'vision' => $g['vision'] ?? '', 'models' => $models ?: []]);
 
     case 'log_messages':
         $s = $ownSession((int) ($in['id'] ?? 0));
@@ -241,7 +283,11 @@ switch ($action) {
         $st = $pdo->prepare('SELECT default_prefs FROM users WHERE id = ?');
         $st->execute([$uid]);
         $userDefaults = $st->fetchColumn() ?: null;
-        $p = clean_prefs((array) ($in['prefs'] ?? []), session_prefs($s, $userDefaults));
+        $base = session_prefs($s, $userDefaults);
+        $p = clean_prefs((array) ($in['prefs'] ?? []), $base);
+        if ($p['model'] !== '' && $p['model'] !== $base['model'] && !in_array($p['model'], $_SESSION['models_cache'] ?? [], true)) {
+            out(['error'=>'El modelo ya no está disponible. Usa el predeterminado.'],422);
+        }
         if (isset($in['prefs']['user_name'])) {
             // Your name is the same in every meeting: keep it as a default too.
             $d = json_decode((string) $userDefaults, true) ?: [];

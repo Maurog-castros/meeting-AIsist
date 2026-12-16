@@ -205,7 +205,7 @@ function build_answer_messages(array $s, array $p, string $cv, array $docs, stri
  * Streams a chat completion from the gateway, calling $emit(string $delta)
  * per token. Falls back to a plain JSON body. Returns the full text.
  */
-function gateway_stream(array $messages, string $model, int $maxTokens, callable $emit): string
+function gateway_stream(array $messages, string $model, int $maxTokens, callable $emit, ?callable $report = null): string
 {
     $g = gateway();
     if ($g['token'] === '') {
@@ -228,7 +228,7 @@ function gateway_stream(array $messages, string $model, int $maxTokens, callable
         ], JSON_UNESCAPED_UNICODE),
         CURLOPT_TIMEOUT        => 90,
         CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_WRITEFUNCTION  => function ($ch, $chunk) use (&$full, &$buffer, &$raw, &$sse, $emit) {
+        CURLOPT_WRITEFUNCTION  => function ($ch, $chunk) use (&$full, &$buffer, &$raw, &$sse, $emit, $report) {
             $raw .= $chunk;
             $buffer .= $chunk;
             while (($nl = strpos($buffer, "\n")) !== false) {
@@ -239,6 +239,7 @@ function gateway_stream(array $messages, string $model, int $maxTokens, callable
                 $data = trim(substr($line, 5));
                 if ($data === '[DONE]') continue;
                 $j = json_decode($data, true);
+                if ($report && is_string($j['model'] ?? null)) $report($j['model']);
                 $piece = $j['choices'][0]['delta']['content'] ?? $j['choices'][0]['message']['content'] ?? '';
                 if ($piece !== '') {
                     $full .= $piece;
@@ -260,6 +261,7 @@ function gateway_stream(array $messages, string $model, int $maxTokens, callable
     }
     if (!$sse) {
         $j = json_decode($raw, true);
+        if ($report && is_string($j['model'] ?? null)) $report($j['model']);
         $full = (string) ($j['choices'][0]['message']['content'] ?? '');
         if ($full !== '') $emit($full);
     }

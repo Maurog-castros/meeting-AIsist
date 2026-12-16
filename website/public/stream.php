@@ -80,15 +80,22 @@ if (is_meeting_kind($s['kind'])) {
     $maxTokens = (int) min(1200, max(200, PREF_LENGTHS[$prefs['length']] / 2 + 120));
 }
 $g = gateway();
-$model = $image && $g['vision'] !== '' ? $g['vision'] : ($prefs['model'] ?: $g['model']);
+$selection = $prefs['model'] ?: $g['model'];
+if ($selection !== $g['model'] && !in_array($selection, $_SESSION['models_cache'] ?? [], true)) {
+    $selection = $g['model'];
+    sse(['notice' => 'Modelo fuera de catálogo. Usando el predeterminado.']);
+}
+$model = $image && $g['vision'] !== '' ? $g['vision'] : $selection;
 
 @ini_set('zlib.output_compression', '0');
 while (ob_get_level() > 0) ob_end_flush();
 set_time_limit(120);
 
 try {
-    gateway_stream($messages, $model, $maxTokens, fn(string $d) => sse(['t' => $d]));
-    sse(['done' => true]);
+    $reported = null;
+    gateway_stream($messages, $model, $maxTokens, fn(string $d) => sse(['t' => $d]),
+        function (string $name) use (&$reported) { $reported = mb_substr($name, 0, 100); });
+    sse(['done' => true, 'model' => $reported]);
 } catch (Throwable $e) {
     error_log('asistente stream: ' . $e->getMessage());
     sse(['error' => $e->getMessage()]);

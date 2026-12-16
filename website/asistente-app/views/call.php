@@ -9,12 +9,13 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="csrf" content="<?= h(csrf_token()) ?>">
 <title>Sesión en vivo · <?= h($s['company']) ?> · Asistente</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="<?= h(asset('/assets/call.css')) ?>">
+<link rel="stylesheet" href="<?= h(asset('/assets/mobile.css')) ?>">
 </head>
 <body class="call phase-connect">
 
@@ -145,6 +146,42 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
   </div>
 </div>
 
+<div class="mobile-only mobile-controls">
+  <div class="mobile-row">
+    <button id="mobile-auto" data-toggle-btn="auto_answer">Auto</button>
+    <button data-cmd="chat">Escribir</button>
+    <button id="mobile-clear">Limpiar vista</button>
+  </div>
+  <div class="mobile-row">
+    <button id="mobile-settings" aria-label="Ajustes de sesión"><?= icon('pencil',18) ?> Ajustes</button>
+    <button id="mobile-image" aria-label="Adjuntar imagen"><?= icon('camera',20) ?></button>
+    <button class="mobile-primary" data-cmd="answer">Responder</button>
+  </div>
+</div>
+<dialog class="mobile-sheet" id="image-sheet" aria-label="Preguntar sobre una imagen">
+  <div class="mobile-row"><strong>Imagen de la sesión</strong><button id="close-image" aria-label="Cerrar imagen">×</button></div>
+  <div class="mobile-row">
+    <button id="pick-photo">Galería o archivo</button><button id="take-photo">Cámara</button>
+  </div>
+  <input id="gallery" type="file" accept="image/*" hidden>
+  <input id="camera-photo" type="file" accept="image/*" capture="environment" hidden>
+  <p id="image-status" role="status">Elige una imagen. Solo se enviará al pulsar Enviar.</p>
+  <img id="image-preview" alt="Vista previa del adjunto" hidden>
+  <textarea id="image-question" maxlength="2000" placeholder="Pregunta sobre la imagen" aria-label="Pregunta sobre la imagen"></textarea>
+  <div class="mobile-row"><button id="forget-photo">Quitar imagen</button><button id="send-photo" disabled>Enviar con imagen</button></div>
+</dialog>
+<dialog id="mobile-sheet" class="mobile-sheet" aria-labelledby="mobile-heading">
+  <div class="mobile-row"><strong id="mobile-heading">Ajustar sesión</strong><button data-dismiss aria-label="Cerrar ajustes">×</button></div>
+  <label>Respuesta automática<input type="checkbox" data-toggle="auto_answer"></label>
+  <label>Tema<select id="mobile-theme"><option value="auto">Sistema</option><option value="dark">Oscuro</option><option value="light">Claro</option></select></label>
+  <div class="mobile-row">Tamaño <button id="smaller" aria-label="Reducir texto">−</button><output id="size-label"></output><button id="larger" aria-label="Aumentar texto">+</button></div>
+  <label>Idioma<select id="mobile-lang"><option value="es">Español</option><option value="en">Inglés</option></select></label>
+  <small>Cambiar de idioma reinicia la transcripción.</small>
+  <button data-open="prefs-modal">Preferencias de respuesta ›</button>
+  <button data-open="edit-modal">Editar sesión ›</button>
+  <small id="actual-model"></small>
+  <button id="retry-mic">Reconectar audio</button>
+</dialog>
 <div class="status-pill" id="status-pill" hidden></div>
 
 <!-- ======================= CONNECT MODAL ======================= -->
@@ -195,6 +232,16 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
       </div>
     </div>
 
+    <div id="mobile-guide" class="c-block" hidden>
+      <strong>Escuchar por el micrófono</strong>
+      <p class="c-text">Usa el altavoz de otro dispositivo. El micrófono también escucha tu voz. Pulsa Responder al terminar la pregunta o escribe sin audio.</p>
+    </div>
+    <label class="record-choice"><input type="checkbox" id="keep-log"> Guardar transcripción y respuestas</label>
+    <p class="c-text">La sesión procesa el audio en vivo. Asegúrate de tener permiso. Desactivar el guardado conserva el historial anterior.</p>
+    <?php if (!empty($boot['voice_lab'])): ?>
+    <button class="btn-dark" id="open-voice">Probar muestra de voz</button>
+    <?php endif; ?>
+    <button class="btn-dark" id="text-only">Continuar sin micrófono</button>
     <p class="c-error" id="connect-error" hidden></p>
 
     <div class="m-actions">
@@ -416,6 +463,19 @@ $kbd = fn(string ...$keys) => '<span class="kbd">' . implode('', array_map(fn($k
 </template>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<?php if (!empty($boot['voice_lab'])): ?>
+<dialog class="mobile-sheet" id="voice-lab" aria-label="Prueba de voz">
+  <strong>Muestra de voz · Prueba local</strong>
+  <p>Lee durante 30 segundos. Esta prueba mide el nivel de sonido, todavía no identifica personas. El audio se queda en esta pestaña hasta eliminarlo, iniciar la sesión o salir.</p>
+  <blockquote>En un proyecto reciente tuve que analizar un problema que afectaba a distintos equipos. Primero escuché a las personas involucradas. Después revisé la información disponible, comparé alternativas y expliqué los riesgos de cada decisión. Para comprobar el resultado, definimos juntos una prueba que reflejara el uso cotidiano del sistema. ¿Qué aprendí de esa experiencia? Que una buena solución también debe ser fácil de explicar y mantener.</blockquote>
+  <progress max="30" value="0"></progress>
+  <output aria-live="polite">Listo para comenzar</output>
+  <button id="record-voice">Grabar mi voz</button>
+  <button id="keep-voice" disabled>Conservar solo en esta pestaña</button>
+  <button id="erase-voice">Cancelar y borrar</button>
+</dialog>
+<script src="<?= h(asset('/assets/voice-lab.js')) ?>" defer></script>
+<?php endif; ?>
 <script>window.BOOT = <?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script src="<?= h(asset('/assets/notes.js')) ?>" defer></script>
 <script src="<?= h(asset('/assets/call.js')) ?>" data-worklet="<?= h(asset('/assets/pcm-worklet.js')) ?>" defer></script>

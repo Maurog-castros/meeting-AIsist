@@ -113,6 +113,11 @@
 
   // ---------------------------------------------------------------- prefs
   let saveT;
+  let privacyEpoch = 0;
+  function resetLog() {
+    privacyEpoch++;
+    S.log.length = 0;
+  }
   function savePrefs(partial) {
     Object.assign(S.prefs, partial);
     applyPrefs();
@@ -121,6 +126,14 @@
   }
   function applyPrefs() {
     const p = S.prefs;
+    if (!p.save_transcript) { resetLog(); S.privateInterval = true; }
+    if (!p.auto_answer && activeRequest?.automatic) cancelAnswer();
+    $('#keep-log').checked = p.save_transcript;
+    $('#mobile-theme').value = p.theme;
+    $('#mobile-lang').value = S.session.language;
+    $('#size-label').textContent = ({s:'75%',m:'85%',l:'100%',xl:'120%'})[p.text_size];
+    $('#mobile-auto').textContent = p.auto_answer ? 'Auto · Sí' : 'Auto · No';
+    $('#mobile-auto').setAttribute('aria-pressed', String(p.auto_answer));
     body.classList.remove('ts-s', 'ts-m', 'ts-l', 'ts-xl', 'theme-light', 'theme-dark');
     body.classList.add('ts-' + p.text_size);
     const light = p.theme === 'light' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -145,9 +158,14 @@
     $('#answers-empty-text').innerHTML = isMeeting()
       ? 'Cuando alguien te pregunte a ti, aquí verás qué responder.<br>Pulsa <b>Respuesta</b> (Ctrl+Enter) para pedir una sugerencia en cualquier momento.'
       : 'Las respuestas sugeridas aparecerán aquí.<br>Pulsa <b>Respuesta</b> (Ctrl+Enter) o deja activa la respuesta automática.';
+    if (small.matches) {
+      $('#transcript-empty').textContent = 'Aquí aparecerá lo que se escuche.';
+      $('#answers-empty-text').textContent = isMeeting() ? 'Aquí aparecerán tus sugerencias.' : 'Pulsa Responder después de una pregunta o escribe por chat.';
+    }
     $('#exit-text').innerHTML = isMeeting()
       ? `Se detendrá la transcripción y se generará el <b>resumen</b> con ${isClass() ? 'ideas principales y tareas' : 'ideas, decisiones y pendientes'}, que se recordarán en ${isClass() ? 'las próximas clases' : 'las próximas reuniones'}.`
       : 'Se detendrá la transcripción y la sesión pasará a <b>Finalizada</b>. Podrás revisar la transcripción después.';
+    if (!S.prefs.save_transcript || S.privateInterval) $('#exit-text').textContent = 'Finalizar detiene la escucha. El contenido sin guardado no se incluirá en el historial ni en un resumen automático.';
     renderNotes();
     if (s.kind === 'regular') {
       el.innerHTML = `Esta es una llamada <b>Regular</b> con "<b>${esc(s.company)}</b>".`;
@@ -205,7 +223,7 @@
       S.session.language = lang;
       applyPrefs();
       toast('Idioma: ' + LANG[lang]);
-      if (S.connected) startStt();
+      if (S.connected) await startStt().catch(err=>reconnect(err.message));
     } catch (e) { toast(e.message, true); }
   }
 
@@ -255,12 +273,34 @@
   }
 
   $('#btn-connect').addEventListener('click', connect);
+  async function beginSession() {
+    clearTimeout(saveT);
+    S.prefs.save_transcript = $('#keep-log').checked;
+    await api('save_prefs', { id:S.session.id, prefs:S.prefs });
+    const st = await api('start_session', { id:S.session.id });
+    S.startedAt = st.started_at || S.startedAt || now();
+    S.session.status = 'live';
+    if (S.prefs.model) await api('models').catch(()=>{});
+    renderCallInfo();
+  }
+  $('#text-only').onclick = async () => {
+    $('#btn-connect').disabled = $('#text-only').disabled = true;
+    try {
+      await beginSession();
+      $('#connect-modal').hidden = true;
+      body.classList.remove('phase-connect');
+      startTimer();
+      toggleChat(true);
+    } catch (err) { connectError(err.message); }
+    finally { $('#btn-connect').disabled = $('#text-only').disabled = false; }
+  };
   async function connect() {
     const btn = $('#btn-connect');
     connectError('');
-    btn.disabled = true;
+    btn.disabled = $('#text-only').disabled = true;
+    let share = null, mic = null;
     try {
-      let share = null;
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Sin acceso al micrófono. Usa HTTPS o continúa por texto.');
       if (S.device !== 'mic') {
         try {
           share = await navigator.mediaDevices.getDisplayMedia({
@@ -281,16 +321,19 @@
             : 'Se compartió sin audio. En «Ventana» activa «Compartir audio del sistema» (solo Windows) o comparte la pestaña de la llamada.');
         }
       }
-      let mic = null;
+
       try {
         mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       } catch (_) {
         if (S.device === 'mic') throw new Error('Necesito acceso al micrófono para escuchar la llamada.');
         toast('Sin micrófono: solo se transcribirá la llamada.', true);
       }
-      const st = await api('start_session', { id: S.session.id });
-      S.startedAt = st.started_at || S.startedAt || now();
-      S.session.status = 'live';
+      await beginSession();
+      S.micMuted = false;
+      $('#btn-mic').classList.remove('muted');
+      mic?.getAudioTracks()[0]?.addEventListener('ended', () => {
+        if (S.mic === mic && S.device === 'mic') reconnect('El micrófono se desconectó.');
+      });
       S.share = share;
       S.mic = mic;
       if (share) {
@@ -299,23 +342,26 @@
         body.classList.add('has-video');
         share.getVideoTracks()[0]?.addEventListener('ended', onShareEnded);
       }
-      await startStt();
+      if (!await startStt()) return;
       S.connected = true;
+      lastSound = Date.now();
       $('#connect-modal').hidden = true;
       body.classList.remove('phase-connect');
       $('#btn-share').classList.toggle('on', !!share);
       $('#btn-mic').classList.toggle('on', !!mic);
       startTimer();
     } catch (e) {
+      [mic,share].forEach(s => s?.getTracks().forEach(t=>t.stop()));
+      stopAll();
       connectError(e.message);
     } finally {
-      btn.disabled = false;
+      btn.disabled = $('#text-only').disabled = false;
     }
   }
 
   function onShareEnded() {
     status('Dejaste de compartir la llamada. Vuelve a conectar para seguir.', true);
-    stopAll(false);
+    stopAll();
     S.connected = false;
     body.classList.add('phase-connect');
     body.classList.remove('has-video');
@@ -330,15 +376,21 @@
 
   const echoGateOn = () => { try { return localStorage.getItem('echoGate') !== 'off'; } catch (_) { return true; } };
 
-  let sttCfg = null;
+  let sttCfg = null, audioGeneration = 0;
   async function startStt() {
     stopStt();
-    if (!sttCfg) sttCfg = await api('stt_config');
+    const generation = ++audioGeneration;
+    const ticket = await api('stt_config', { id:S.session.id });
+    if (generation !== audioGeneration) return false;
+    sttCfg = ticket;
     if (!S.audio) {
       S.audio = new AudioContext({ sampleRate: 16000 });
       await S.audio.audioWorklet.addModule(WORKLET_URL);
+      if (generation !== audioGeneration) return false;
     }
     if (S.audio.state === 'suspended') await S.audio.resume();
+    if (generation !== audioGeneration) return false;
+    if (S.audio.state !== 'running') throw new Error('Audio en pausa. Vuelve a conectar.');
     // Phone mode: the microphone hears the other side, so it feeds the interviewer channel.
     const plan = S.device === 'mic'
       ? [['interviewer', S.mic]]
@@ -368,6 +420,7 @@
       stt.nodes = [src, node, mute];
       S.stt[role] = stt;
     }
+    return true;
   }
   function stopStt() {
     for (const role of ['interviewer', 'you']) {
@@ -378,7 +431,21 @@
       S.stt[role] = null;
     }
   }
+  function reconnect(reason) {
+    stopAll();
+    body.classList.add('phase-connect');
+    $('#connect-modal').hidden = false;
+    connectError(reason);
+  }
   function stopAll(stopTracks = true) {
+    cancelAnswer();
+    S.connected = false;
+    audioGeneration++;
+    sttCfg = null;
+    S.buf = {interviewer:'',you:''};
+    S.interim = {interviewer:'',you:''};
+    S.audio?.close().catch(()=>{});
+    S.audio = null;
     stopStt();
     if (stopTracks) {
       [S.share, S.mic].forEach((st) => st && st.getTracks().forEach((t) => t.stop()));
@@ -406,16 +473,27 @@
     const c = {
       ws: null, want: false, attempt: 0, ka: null, retry: null, nodes: [],
       open() { this.want = true; this.connect(); },
-      connect() {
+      async connect() {
         clearTimeout(this.retry);
-        const ws = new WebSocket(url, ['token', sttCfg.token]);
+        let ws;
+        try {
+          const grant = (this.ws || (role === 'you' && sttCfg.expires_at))
+            ? await api('stt_config', {id:S.session.id}) : sttCfg;
+          if (!this.want) return;
+          ws = new WebSocket(url, ['token', grant.token]);
+        } catch (err) {
+          if (this.want) reconnect('No se pudo reanudar la transcripción. Vuelve a conectar.');
+          return;
+        }
         ws.binaryType = 'arraybuffer';
         ws.onopen = () => {
+          if (!this.want || this.ws !== ws) { ws.close(); return; }
           this.attempt = 0;
           this.ka = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'KeepAlive' })); }, 8000);
           if (role === 'interviewer') status('');
         };
         ws.onmessage = (ev) => {
+          if (this.ws !== ws || !this.want || (S.device === 'mic' && S.micMuted)) return;
           let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
           if (m.type === 'UtteranceEnd') { onUtterance(role); return; }
           if (m.type !== 'Results') return;
@@ -441,7 +519,10 @@
         this.want = false;
         clearTimeout(this.retry);
         clearInterval(this.ka);
-        if (this.ws) { try { this.ws.send(JSON.stringify({ type: 'CloseStream' })); this.ws.close(); } catch (_) { /* ignore */ } }
+        if (this.ws) {
+          if (this.ws.readyState === 1) this.ws.send(JSON.stringify({ type: 'CloseStream' }));
+          this.ws.close();
+        }
         this.ws = null;
       },
     };
@@ -449,7 +530,9 @@
   }
 
   const bars = $$('#meter i');
+  let lastSound = 0;
   function meter(rms) {
+    if (rms > .008) lastSound = Date.now();
     const lv = Math.min(1, rms * 8);
     bars.forEach((b, i) => { b.style.height = Math.max(4, Math.min(18, 4 + lv * (14 + i * 6))) + 'px'; });
   }
@@ -488,19 +571,33 @@
     S.buf[role] = ''; S.interim[role] = '';
     liveEl[role]?.remove(); liveEl[role] = null;
     if (!text) return;
+    const tail = S.lines.at(-1);
+    if (!isMeeting() && tail?.role === role && tail.text === text && now()-tail.ts<2) return;
     addLine(role, text);
     if (role !== 'interviewer' || !S.prefs.auto_answer) return;
+    const previous = S.lines.at(-2);
+    if (!isMeeting() && previous?.role === 'interviewer' && now()-previous.ts <= 20 &&
+        /has trabajado[? .]*$/i.test(previous.text)) { autoAnswer(); return; }
     if (isMeeting() ? text.split(/\s+/).length >= 3 : looksLikeQuestion(text)) autoAnswer();
   }
   // Cheap pre-filter before asking the model (which still decides with "—").
   const Q_CUES = /\b(qu[eé]|c[oó]mo|cu[aá]l(es)?|cu[aá]nto|cu[aá]ndo|d[oó]nde|por ?qu[eé]|para qu[eé]|qui[eé]n|cu[eé]nta(me|nos)?|expl[ií]ca(me|nos)?|descr[ií]be(me)?|h[aá]bla(me|nos)|dime|danos|comenta(me)?|podr[ií]as|puedes|has (trabajado|usado|tenido)|tienes experiencia|what|how|why|which|when|where|who|tell me|describe|explain|walk me|can you|could you|have you|do you)\b/i;
   function looksLikeQuestion(text) {
-    if (text.split(/\s+/).length < 3) return false;
+    if (/^(?:hola[, ]*)?¿?(?:me escuchas|qué tal|cómo estás|has trabajado|cierto|ok|ya|sí|se escucha bien)[?!. ]*$/i.test(text)) return false;
+    if (/¿?qué (?:estamos buscando|buscamos|están buscando ellos)\?\s*(?:pues |una? )/i.test(text)) return false;
+    if (/^(?:te explico|te cuento|te voy a comentar)\b/i.test(text) && !text.includes('?')) return false;
+    if (/^(?:¿?y con |¿?y en |con[ií]a |con io |con ia )/i.test(text)) return true;
+    if (text.split(/\s+/).length < 2 && !text.includes('?')) return false;
     return /[?¿]/.test(text) || Q_CUES.test(text);
   }
   function transcriptText() {
     const who = (r) => (r === 'you' ? 'Tú' : isMeeting() ? themLabel() : 'Entrevistador');
     const lines = S.lines.slice(-24).map((l) => `${who(l.role)}: ${l.text}`);
+    const prior = S.lines.at(-2), current = S.lines.at(-1);
+    if (!isMeeting() && prior?.role === 'interviewer' && current.role === prior.role &&
+        current.ts-prior.ts <= 20 && /has trabajado[? .]*$/i.test(prior.text)) {
+      lines.splice(-2,2,lines.at(-2).replace(/[? .]+$/,'')+' '+current.text);
+    }
     for (const r of ['interviewer', 'you']) {
       const pending = (S.buf[r] + ' ' + S.interim[r]).trim();
       if (pending) lines.push(`${who(r)}: ${pending}`);
@@ -510,13 +607,14 @@
 
   // ---------------------------------------------------------------- log
   function queueLog(role, content, meta) {
-    S.log.push({ role, content, meta });
+    if (S.prefs.save_transcript) S.log.push({ role, content, meta });
   }
   async function flushLog() {
-    if (!S.log.length) return;
+    if (!S.prefs.save_transcript || !S.log.length) return;
+    const epoch = privacyEpoch;
     const items = S.log.splice(0, 50);
     try { await api('log_messages', { id: S.session.id, items }); }
-    catch (_) { S.log.unshift(...items); }
+    catch (_) { if (S.prefs.save_transcript && epoch === privacyEpoch) S.log.unshift(...items); }
   }
   setInterval(flushLog, 5000);
 
@@ -589,7 +687,19 @@
     renderAnswer();
   }
 
+  let activeRequest;
+  const latencies = [];
+  function cancelAnswer() {
+    activeRequest?.abort();
+    activeRequest = null;
+    S.queuedAuto = false;
+    S.busy = false;
+    S.answers = S.answers.filter(a => !a.streaming);
+    S.idx = Math.min(S.idx, S.answers.length - 1);
+    renderAnswer();
+  }
   function autoAnswer() {
+    if (!isMeeting() && activeRequest?.automatic) cancelAnswer();
     if (S.busy) { S.queuedAuto = true; return; }
     requestAnswer('auto');
   }
@@ -598,10 +708,19 @@
     if (!S.connected && mode !== 'chat') { toast('Conecta la llamada primero', true); return; }
     if (S.timeUp) { toast('Se acabó el tiempo de la sesión gratis', true); return; }
     if (S.busy && mode === 'auto') { S.queuedAuto = true; return; }
+    if (S.busy && activeRequest?.automatic) cancelAnswer();
+    if (S.busy) { toast('Espera a que termine la respuesta'); return; }
+    const controller = new AbortController();
+    controller.automatic = mode === 'auto';
+    activeRequest = controller;
+    const start = performance.now();
+    let first = true;
     S.busy = true;
     const meetingAuto = mode === 'auto' && isMeeting();
     const meta = meetingAuto ? 'Respuesta sugerida' : { auto: 'Automática', force: opts.image ? 'Captura' : 'Respuesta', chat: 'Chat' }[mode];
     const a = { q: opts.question || '', body: '', raw: '', ts: now(), meta, streaming: true, mode };
+    const requestEpoch = privacyEpoch;
+    const logAnswer = (...args) => { if (requestEpoch === privacyEpoch) queueLog(...args); };
     let shown = false;
     const show = () => {
       if (shown) return;
@@ -612,6 +731,7 @@
     if (mode !== 'auto') { show(); renderAnswer(); }
     try {
       const r = await fetch('/stream.php', {
+        signal: controller.signal,
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
@@ -624,6 +744,7 @@
       let done = false;
       while (!done) {
         const { value, done: end } = await reader.read();
+        if (controller.signal.aborted) return;
         if (end) break;
         buf += dec.decode(value, { stream: true });
         let k;
@@ -636,7 +757,11 @@
             if (/minutos/.test(j.error)) { S.timeUp = true; }
             throw new Error(j.error);
           }
-          if (j.done) { done = true; break; }
+          if (j.notice) toast(j.notice);
+          if (j.done) {
+            if(j.model) $('#actual-model').textContent='Última respuesta · '+j.model;
+            done = true; break;
+          }
           if (j.t && meetingAuto) {
             // A note stays hidden until it is complete; a suggested answer streams.
             a.raw += j.t;
@@ -653,6 +778,13 @@
               if (/^[—–-]+$/.test(plain) || plain.length < 12) continue; // not a question (yet)
               show();
             }
+            if (first && p.body) {
+              first = false;
+              latencies.push(Math.round(performance.now() - start));
+              if (latencies.length > 100) latencies.shift();
+              const ms = [...latencies].sort((a,b)=>a-b);
+              console.debug('Respuesta web (ms)', {n:ms.length, p50:ms[Math.ceil(ms.length*.5)-1], p95:ms[Math.ceil(ms.length*.95)-1]});
+            }
             if (p.q && !opts.question) a.q = p.q;
             a.body = p.body;
             if (shown && S.idx === S.answers.length - 1) renderAnswer();
@@ -665,14 +797,15 @@
         if (shown) {
           a.body = window.Notes.replyBody(t);
           renderAnswer();
-          queueLog('question', a.q, meta);
-          queueLog('answer', a.body, meta);
+          logAnswer('question', a.q, meta);
+          logAnswer('answer', a.body, meta);
         } else if (t) {
           addNote(t);
         }
         return;
       }
       const p = parseAnswer(a.raw);
+      if (!shown && p.body && !/^[—–-]*$/.test(p.body.trim())) show();
       if (mode === 'auto' && (!shown || /^[—–-]*$/.test(a.raw.trim()))) {
         if (shown) { S.answers.pop(); S.idx = S.answers.length - 1; renderAnswer(); }
       } else {
@@ -681,11 +814,12 @@
         if (!a.body && !a.q) { a.error = 'El modelo no devolvió respuesta.'; }
         renderAnswer();
         if (!a.error) {
-          queueLog('question', a.q || '(sin pregunta)', meta);
-          queueLog('answer', a.body, meta);
+          logAnswer('question', a.q || '(sin pregunta)', meta);
+          logAnswer('answer', a.body, meta);
         }
       }
     } catch (e) {
+      if (controller.signal.aborted) return;
       a.streaming = false;
       a.error = e.message;
       if (meetingAuto && !shown && !S.timeUp) { status('Notas: ' + e.message, true); setTimeout(() => status(''), 4000); return; }
@@ -693,8 +827,10 @@
       renderAnswer();
       if (S.timeUp) status('Se acabó el tiempo de la sesión gratis. Mejora tu plan para sesiones sin límite.', true);
     } finally {
+      if (activeRequest !== controller) return;
+      activeRequest = null;
       S.busy = false;
-      if (S.queuedAuto) { S.queuedAuto = false; setTimeout(() => requestAnswer('auto'), 50); }
+      if (S.queuedAuto) { S.queuedAuto = false; queueMicrotask(() => S.prefs.auto_answer && requestAnswer('auto')); }
     }
   }
 
@@ -723,6 +859,7 @@
     if (open) $('#chat-input').focus();
   }
   function sendChat(withShot) {
+    if (S.busy && !activeRequest?.automatic) { toast('Espera a que termine la respuesta'); return; }
     const input = $('#chat-input');
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
@@ -740,7 +877,7 @@
 
   // ---------------------------------------------------------------- commands
   const CMD = {
-    answer: () => requestAnswer('force'),
+    answer: () => S.connected ? requestAnswer('force') : toggleChat(true),
     screenshot,
     chat: () => toggleChat(),
     'chat-send': () => sendChat(false),
@@ -767,6 +904,11 @@
   $('#btn-mic').addEventListener('click', () => {
     if (!S.mic) { toast(S.connected ? 'El micrófono no está conectado' : 'Conecta la llamada primero', true); return; }
     S.micMuted = !S.micMuted;
+    if (S.device === 'mic' && S.micMuted) {
+      S.buf.interviewer = S.interim.interviewer = '';
+      liveEl.interviewer?.remove();
+      liveEl.interviewer = null;
+    }
     S.mic.getAudioTracks().forEach((t) => { t.enabled = !S.micMuted; });
     $('#btn-mic').classList.toggle('muted', S.micMuted);
     $('#btn-mic').classList.toggle('on', !S.micMuted);
@@ -852,12 +994,13 @@
   $('#btn-end').addEventListener('click', async () => {
     const b = $('#btn-end');
     b.disabled = true;
+    cancelAnswer();
     stopAll();
     try {
       await flushLog();
       if (S.session.status === 'live') await api('end_session', { id: S.session.id });
       S.session.status = 'ended';
-      if (isMeeting() && S.lines.length) {
+      if (isMeeting() && S.prefs.save_transcript && S.lines.length && !S.privateInterval) {
         b.textContent = 'Generando resumen…';
         const who = (r) => (r === 'you' ? 'Tú' : themLabel());
         try {
@@ -1075,6 +1218,7 @@
   $$('[data-step-go]', form).forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.stepGo === '2' && !form.company.value.trim()) { form.company.focus(); return; }
     step(+b.dataset.stepGo);
+    form.scrollTop=0;
   }));
   function docsLabel() {
     const n = $$('input[name="documents"]:checked', form).length;
@@ -1121,8 +1265,8 @@
     form.instructions.hidden = !p.instructions;
     form.auto_answer.checked = p.auto_answer;
     form.save_transcript.checked = p.save_transcript;
-    if (!modelsLoaded) {
-      modelsLoaded = true;
+    if (!modelsLoaded || Date.now()-modelsLoaded>600000) {
+      modelsLoaded = Date.now();
       try {
         const r = await api('models');
         const sel = $('#f-model');
@@ -1131,6 +1275,10 @@
       } catch (_) { modelsLoaded = false; }
     }
     $('#f-model').value = p.model || '';
+    if ($('#f-model').selectedIndex<0) {
+      $('#f-model').selectedIndex=0;
+      toast('Modelo no disponible. Revisa la selección.');
+    }
     applyEditKind();
   }
   form.addEventListener('submit', async (e) => {
@@ -1163,7 +1311,7 @@
       renderCallInfo();
       $('#edit-modal').hidden = true;
       toast('Sesión actualizada');
-      if (langChanged && S.connected) startStt();
+      if (langChanged && S.connected) await startStt().catch(err=>reconnect(err.message));
     } catch (err) {
       const el = $('#edit-error');
       el.textContent = err.message;
@@ -1174,7 +1322,120 @@
   });
 
   // ---------------------------------------------------------------- boot
-  setDevice('tab');
+  const small = matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)');
+  const micFirst = small.matches || !navigator.mediaDevices?.getDisplayMedia;
+  body.classList.toggle('mic-first',micFirst);
+  $('#mobile-guide').hidden = !micFirst;
+  setDevice(micFirst ? 'mic' : 'tab');
+  if (micFirst && !isMeeting() && !BOOT.explicit_auto) S.prefs.auto_answer = false;
+  $('#keep-log').onchange = e => {
+    S.prefs.save_transcript = e.target.checked;
+    applyPrefs();
+  };
+  const imageSheet = $('#image-sheet'), preview = $('#image-preview');
+  let photoVersion = 0;
+  function discardPhoto() {
+    photoVersion++;
+    preview.hidden=true;
+    preview.removeAttribute('src');
+    $('#mobile-image').classList.remove('on');
+    $('#image-question').value='';
+    $('#send-photo').disabled=true;
+    $('#image-status').textContent='Selecciona una imagen para verla antes de enviarla.';
+  }
+  async function preparePhoto(file) {
+    if(!file)return;
+    discardPhoto();
+    const version=photoVersion;
+    const url=URL.createObjectURL(file);
+    try {
+      $('#image-status').textContent='Preparando imagen…';
+      if(file.size>15*1024*1024 || !/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type))
+        throw Error('Usa JPEG, PNG, WebP o HEIC compatible de hasta 15 MB.');
+      const img=new Image();
+      img.src=url;
+      await img.decode();
+      if(version!==photoVersion)return;
+      const canvas=document.createElement('canvas');
+      const ratio=Math.min(1,1800/Math.max(img.width,img.height));
+      canvas.width=Math.max(1,Math.round(img.width*ratio));
+      canvas.height=Math.max(1,Math.round(img.height*ratio));
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='white';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL('image/jpeg',.85);
+      if(data.length>4500000 || !data.startsWith('data:image/jpeg;'))throw Error('Reduce el tamaño de la imagen.');
+      preview.src=data;
+      preview.hidden=false;
+      $('#mobile-image').classList.add('on');
+      $('#send-photo').disabled=false;
+      $('#image-status').textContent='Se reenviará esta imagen solo al confirmar cada pregunta aquí.';
+    } catch(err) {
+      if(version===photoVersion) $('#image-status').textContent=err.name==='EncodingError'?'No se pudo leer la imagen. Convierte a JPEG o PNG.':err.message;
+    } finally {URL.revokeObjectURL(url);}
+  }
+  $('#mobile-image').onclick=()=>imageSheet.showModal();
+  $('#close-image').onclick=()=>imageSheet.close();
+  $('#forget-photo').onclick=discardPhoto;
+  for(const [button,input] of [['pick-photo','gallery'],['take-photo','camera-photo']]){
+    $('#'+button).onclick=()=>$('#'+input).click();
+    $('#'+input).onchange=e=>{preparePhoto(e.target.files[0]);e.target.value='';};
+  }
+  $('#send-photo').onclick=()=>{
+    if(S.busy || S.timeUp){$('#image-status').textContent=S.timeUp?'Tiempo agotado.':'Espera a que termine la respuesta.';return;}
+    const chat=$('#image-question').value.trim() || 'Analiza la imagen y explica cómo resolver el problema.';
+    imageSheet.close();
+    $('#image-question').value='';
+    queueLog('chat',chat);
+    requestAnswer('chat',{chat,image:preview.src,question:chat});
+  };
+  window.addEventListener('pagehide',discardPhoto);
+  const sheet = $('#mobile-sheet');
+  const vp = window.visualViewport;
+  function fitKeyboard() {
+    const keyboard = small.matches && vp && vp.scale===1 ? Math.max(0,innerHeight-vp.height-vp.offsetTop) : 0;
+    body.style.setProperty('--keyboard',keyboard+'px');
+  }
+  vp?.addEventListener('resize',fitKeyboard);
+  vp?.addEventListener('scroll',fitKeyboard);
+  $('#mobile-settings').onclick = () => sheet.showModal();
+  sheet.onclick = e => { if (e.target.closest('[data-dismiss],[data-open]')) sheet.close(); };
+  $('#mobile-theme').onchange = e => savePrefs({theme:e.target.value});
+  $('#mobile-lang').onchange = e => setLanguage(e.target.value);
+  for (const [id,step] of [['smaller',-1],['larger',1]]) {
+    $('#'+id).onclick = () => {
+      const sizes = ['s','m','l','xl'];
+      savePrefs({text_size:sizes[Math.max(0,Math.min(3,sizes.indexOf(S.prefs.text_size)+step))]});
+    };
+  }
+  $('#mobile-clear').onclick = () => {
+    cancelAnswer();
+    discardPhoto();
+    S.buf = {interviewer:'', you:''};
+    S.interim = {interviewer:'', you:''};
+    CMD['clear-transcript']();
+    CMD['clear-answers']();
+    S.notes = [];
+    renderNotes();
+    toast('Vista limpia. El historial guardado se conserva.');
+  };
+  $('#retry-mic').onclick = () => { sheet.close(); reconnect('Pulsa Conectar para retomar la escucha.'); };
+  window.addEventListener('offline',()=>status('Sin red. La transcripción puede tener interrupciones.',true));
+  window.addEventListener('online',()=>{ if (S.connected && S.stt.interviewer?.ws?.readyState === 1) status(''); });
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden || !S.connected) return;
+    if (S.audio?.state !== 'running' || S.mic?.getAudioTracks()[0]?.muted)
+      reconnect('Audio interrumpido. Vuelve a conectar para continuar.');
+  });
+  window.addEventListener('pagehide',()=>{ cancelAnswer(); stopAll(); });
+  window.addEventListener('pageshow',e=>{ if (e.persisted) reconnect('Retoma la sesión para volver a escuchar.'); });
+  setInterval(()=>{
+    if (S.connected && S.device==='mic' && !S.micMuted && Date.now()-lastSound>15000) {
+      toast('Sin señal de voz. Comprueba el volumen o escribe la pregunta.');
+      lastSound = Date.now();
+    }
+  },15000);
   applyPrefs();
   renderCallInfo();
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyPrefs);

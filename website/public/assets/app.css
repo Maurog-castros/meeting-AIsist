@@ -302,3 +302,22 @@ label.btn { cursor: pointer; }
 .summary .sum-title { font-weight: 600; font-size: 15px; margin-bottom: 6px; }
 .msg-note { align-self: stretch; max-width: 100%; font-size: 14.5px; color: var(--fg-2); padding-left: 10px; border-left: 2px solid var(--line); }
 [data-kind-only][hidden] { display: none !important; }
+
+.pdf-review { margin:auto; width:min(92vw,560px); max-height:90dvh; background:white; color:#182334; padding:20px; border:0; border-radius:18px }
+.pdf-review::backdrop { background:#0008 }
+.pdf-review textarea,.pdf-review progress,#match-results progress { width:100% }
+#job-match details { margin:8px 0; padding:10px; border-radius:10px; background:#f1f5f9; overflow-wrap:anywhere }
+#job-match summary { cursor:pointer; font-weight:600 }
+#job-match small,#wizard-options small { display:block; color:#48556b; margin:8px 0 }
+#match-results details { color:#166534; background:#dcfce7 }
+#wizard-options { display:grid; gap:12px }
+#step-label { font-weight:400; font-size:14px }
+@media(max-width:760px) {
+  #create-modal { padding:0; align-items:end }
+  #create-modal .modal-card { max-height:96dvh; padding:16px; border-radius:22px 22px 0 0 }
+  #create-modal .modal-card > * { flex-shrink:0 }
+  #create-modal .field-row { flex-direction:column }
+  #create-modal :is(input,textarea,select),.pdf-review textarea { font-size:16px; min-width:0 }
+  #create-modal .modal-foot { flex-wrap:wrap; position:sticky; bottom:-16px; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); background:white }
+  #create-modal .btn { min-height:44px; padding-inline:10px }
+}
