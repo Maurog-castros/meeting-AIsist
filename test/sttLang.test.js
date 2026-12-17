@@ -94,3 +94,54 @@ test('entrevista automática prioriza la última pregunta sobre el idioma previo
   assert.match(interviewPrompt('¿Y Terraform? Can you give me an example?', ctx), /Answer only in simple spoken English/);
   assert.match(interviewPrompt('Kubernetes?', ctx), /IDIOMA AUTOMÁTICO/);
 });
+test('el audio fija la hora por palabra y un final vacío cierra la intervención', () => {
+  const sandbox = { window: {}, WebSocket: class { readyState = 1; send() {} close() {} },
+    console: { log() {} }, clearTimeout, clearInterval, URLSearchParams };
+  require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../src/renderer/deepgram.js'), 'utf8'), sandbox);
+  const c = sandbox.window.DG;
+  c.open('wss://example.invalid', 'test', 'nova-3', 'multi', 'off');
+  c.send(new Int16Array(160));
+  const base = c._audioStart - 10000;
+  c._audioStart = base;
+  const seen = [];
+  c.onFinal = (text, time, wordTime) => seen.push(text, time.getTime(), wordTime(1).getTime());
+  c.onUtterance = () => seen.push('end');
+  const emit = (transcript, speech_final) => c.ws.onmessage({data: JSON.stringify({
+    type: 'Results', is_final: true, speech_final, start: 0,
+    channel: { alternatives: [{ transcript, words: [{start: 1}, {start: 3.5}] }] }
+  })});
+  emit('Ready? Yes.', false);
+  emit('', true);
+  assert.deepEqual(seen, ['Ready? Yes.', base + 1000, base + 3500, 'end']);
+  c.close();
+});
+
+test('STT sin avance solicita Finalize y recupera solo si no vuelve texto', () => {
+  let now = 10000, recoveries = 0;
+  const sent = [];
+  const sandbox = { window: {}, Date: class extends Date { static now() { return now; } },
+    WebSocket: class { readyState = 1; send(s) { if (typeof s === 'string') sent.push(JSON.parse(s).type); } close() {} },
+    console: { log() {} }, clearTimeout, clearInterval, URLSearchParams };
+  require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../src/renderer/deepgram.js'), 'utf8'), sandbox);
+  const c = sandbox.window.DG;
+  c.open('wss://example.invalid', 'test', 'nova-3', 'multi', 'off');
+  c.onStall = () => recoveries++;
+  c.send(new Int16Array(160));
+  const frames = (n, level) => { for (let i=0; i<n; i++) { now += 100; c.observeLevel(level); } };
+  const result = final => c.ws.onmessage({data: JSON.stringify({
+    type: 'Results', is_final: final, channel: { alternatives: [{ transcript: 'Hello' }] }
+  })});
+  frames(1000, 0);
+  assert.deepEqual(sent, []);
+  frames(60, 0.04);
+  assert.deepEqual(sent, ['Finalize']);
+  result(true);
+  frames(100, 0);
+  assert.equal(recoveries, 0);
+  frames(100, 0.04);
+  assert.equal(recoveries, 1);
+  result(false);
+  frames(100, 0);
+  assert.equal(recoveries, 2);
+  c.close();
+});

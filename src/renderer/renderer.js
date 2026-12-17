@@ -196,7 +196,7 @@ const whoLabel = (who) => (isClass() ? CLASS_WHO_LABEL : isMeeting() ? MEETING_W
 let bubbles = [];                          // [{who, el, txt, whoEl}]
 const openBubble = { them: null, me: null }; // bubble still receiving finals
 const interimEl = { them: null, me: null };
-const hhmm = (d) => d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+const clockTime = (d) => [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
 
 function txEmpty(on) {
   const e = txList.querySelector('.tx-empty');
@@ -220,23 +220,38 @@ function dropInterim(who) {
   const chip = chipsEl.querySelector('.chip.interim.' + who);
   if (chip) chip.remove();
 }
-function makeMsg(who, extraClass) {
+function makeMsg(who, extraClass, time = new Date()) {
   const m = document.createElement('div');
   m.className = 'msg ' + who + (extraClass ? ' ' + extraClass : '');
   const txt = document.createElement('div'); txt.className = 'txt';
   const whoEl = document.createElement('div'); whoEl.className = 'who';
-  whoEl.textContent = whoLabel(who) + ' · ' + hhmm(new Date());
+  whoEl.textContent = whoLabel(who) + ' · ' + clockTime(time);
   m.append(txt, whoEl);
   return { el: m, txt, whoEl };
 }
 let lastVoice = 0;
-function addFinal(who, text) {
+function addFinal(who, text, start, wordTime) {
+  const time = start || interimEl[who]?.firstSeen || new Date();
+  // A video can contain both turns on the same system audio channel.
+  // Split clear answer openings only, preserving the original source.
+  if (who === 'them' && !isMeeting()) {
+    const reply = /^(?:considering my |well,? I |I would |I'm |my experience |yes, I |no, I |bueno,? yo |considerando mi |mi experiencia |sí, yo )/i;
+    const boundary = text.indexOf('? ');
+    if (boundary >= 0 && reply.test(text.slice(boundary + 2).trimStart())) {
+      const question = text.slice(0, boundary + 1);
+      addFinal(who, question, time);
+      closeBubble(who);
+      addFinal(who, text.slice(boundary + 2).trimStart(), wordTime?.(question.trim().split(/\s+/).length) || time);
+      return;
+    }
+    if (/\?$/.test(openBubble[who]?.text || '') && reply.test(text)) closeBubble(who);
+  }
   if (!window.Question.isBackchannel(text)) noteSpeech();
   dropInterim(who);
   txEmpty(false);
   let b = openBubble[who];
   if (!b) {
-    b = Object.assign({ who, text: '', time: new Date() }, makeMsg(who));
+    b = Object.assign({ who, text: '', time }, makeMsg(who, '', time));
     bubbles.push(b);
     openBubble[who] = b;
     txList.appendChild(b.el);
@@ -250,11 +265,13 @@ function addFinal(who, text) {
   scheduleSessionLog();
   scrollTx();
 }
-function setInterim(who, text) {
+function setInterim(who, text, start) {
   if (!text) { dropInterim(who); return; }
   txEmpty(false);
   if (!interimEl[who]) {
-    interimEl[who] = makeMsg(who, 'interim').el;
+    const time = start || new Date();
+    interimEl[who] = makeMsg(who, 'interim', time).el;
+    interimEl[who].firstSeen = time;
   }
   interimEl[who].querySelector('.txt').textContent = text;
   txList.appendChild(interimEl[who]); // stays at the bottom
@@ -374,7 +391,7 @@ function renderAnswer() {
   const label = a.mode === 'screenshot' ? 'Sugerencia (captura)' : isMeetingReply(a) ? 'Respuesta sugerida' : isMeeting()
     ? (a.who === 'me' ? 'Nota (tú)' : 'Nota')
     : a.who === 'me' ? 'Tu pregunta' : a.mode === 'manual' ? 'Respuesta (manual)' : 'Respuesta (auto)';
-  el('ansMeta').textContent = label + ' · ' + hhmm(a.time);
+  el('ansMeta').textContent = label + ' · ' + clockTime(a.time);
   el('copyAns').disabled = !a.done;
 }
 function showAnswer(i) {
@@ -718,7 +735,7 @@ function addShotBubble(shot, dataUrl) {
   row.append(input, btn);
   const whoEl = document.createElement('div');
   whoEl.className = 'who';
-  whoEl.textContent = '📸 Captura · ' + hhmm(shot.time) + (shot.file ? ' · ' + shot.file.split(/[\\/]/).pop() : '');
+  whoEl.textContent = '📸 Captura · ' + clockTime(shot.time) + (shot.file ? ' · ' + shot.file.split(/[\\/]/).pop() : '');
   m.append(img, row, whoEl);
   shot.el = m;
   // Stay above the live (interim) bubbles, which keep themselves last.
@@ -733,7 +750,7 @@ async function suggestFromShot(shot, prompt, btn) {
   if (btn) btn.disabled = true;
   shot.prompt = String(prompt || '').trim();
   const id = 'shotreq-' + (++shotReqSeq);
-  const question = '📸 ' + (shot.prompt || 'Captura de pantalla · ' + hhmm(shot.time));
+  const question = '📸 ' + (shot.prompt || 'Captura de pantalla · ' + clockTime(shot.time));
   const a = { id, who: 'them', question, text: '', mode: 'screenshot', time: new Date(), done: false };
   answers.push(a);
   view = answers.length - 1;
@@ -795,6 +812,7 @@ async function startPipeline(stream, conn, echoGate = false) {
     const m = ev.data;
     if (m.pcm) conn.send(m.pcm);
     else if (m.level != null) {
+      conn.observeLevel(m.level);
       if (conn === conns.them && m.level > 0.008) lastVoice = performance.now();
       feedMeter(m.level);
     }
@@ -830,10 +848,24 @@ async function stopPipeline(p) {
 }
 function wireConn(who) {
   const c = conns[who];
-  c.onFinal = (t) => addFinal(who, t);
-  c.onInterim = (t) => setInterim(who, t);
+  c.onFinal = (t, start, wordTime) => addFinal(who, t, start, wordTime);
+  c.onInterim = (t, start) => setInterim(who, t, start);
   c.onUtterance = () => closeBubble(who);
   c.onSuggestion = (m) => onGatewaySuggestion(who, m);
+  let lastRecovery = 0;
+  c.onStall = () => {
+    if (!sources[who] || Date.now() - lastRecovery < 30000) return;
+    lastRecovery = Date.now();
+    logEvent('Audio sin avance de transcripción · ' + whoLabel(who) + ' · ' + liveLang());
+    flushInterim(who);
+    closeBubble(who);
+    if (connGateway[who] && dgKey) switchToSttBackup(who);
+    else {
+      setStatus('Reiniciando transcripción · ' + whoLabel(who), 'busy');
+      openConn(who);
+      configureGateway(false, who);
+    }
+  };
   c.onStatus = (m, e) => { if (e) setStatus((who === 'me' ? 'Micrófono · ' : '') + m, true); };
   // Dropped socket (e.g. gateway restart 1012): the connection retries by
   // itself; answers in flight on it are lost, the rest of the session stays.
@@ -846,13 +878,13 @@ function wireConn(who) {
       sttDrops[who] = sttDrops[who].filter((t) => now - t < STT_FLAP_WINDOW_MS).concat(now);
       const flapping = sttDrops[who].length >= STT_FLAP_DROPS;
       if ((++sttFails[who] >= STT_BACKUP_AFTER || flapping) && services.stt === 'iamiko' && !sttBackup[who] && dgKey) {
-        dropInterim(who);
+        flushInterim(who);
         closeBubble(who);
         answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
         setTimeout(() => switchToSttBackup(who), 0);
         return;
       }
-      dropInterim(who);
+      flushInterim(who);
       closeBubble(who);
       answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);
       logEvent('Conexión perdida (' + name + ', código ' + code + '); reintentando en ' + Math.round(delay / 1000) + ' s');
@@ -907,6 +939,7 @@ async function startSource(who) {
     sources[who] = await startPipeline(stream, conns[who], who === 'me' && echoGateOn());
     syncEchoRef();
     await configureGateway(true, who);
+    logEvent('Inicio de transcripción · ' + (who === 'me' ? 'micrófono' : 'audio del sistema') + ' · idioma ' + liveLang() + ' · ' + (connGateway[who] ? 'iamiko' : directStt().name));
     setSourceUi(who, true);
     updateRunning();
     setStatus(sttBackup[who] ? 'Respaldo STT: Deepgram directo'
@@ -925,7 +958,7 @@ async function stopSource(who) {
   syncEchoRef(); // before the interviewer's tracks stop
   try { conns[who].close(); } catch (_) {}
   await stopPipeline(p);
-  dropInterim(who);
+  flushInterim(who);
   closeBubble(who);
   if (who === 'them') manualPending = false;
   answers.filter((a) => a.who === who && !a.done).forEach(removeAnswer);

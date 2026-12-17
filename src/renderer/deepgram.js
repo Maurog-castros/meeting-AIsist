@@ -66,8 +66,11 @@ window.createSTT = function createSTT(tag) {
     _connect() {
       clearTimeout(this._retry);
       const ws = new WebSocket(this._url, ['token', this._key]);
+      this._audioStart = null;
+      this._resetProgress();
       ws.binaryType = 'arraybuffer';
       ws.onopen = () => {
+        if (this.ws !== ws) return;
         // Gateway closes after 30 s without audio; KeepAlive at least every 10 s.
         this._ka = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'KeepAlive' })); }, 8000);
         if (this._config) ws.send(JSON.stringify(this._config));
@@ -76,6 +79,7 @@ window.createSTT = function createSTT(tag) {
         else this.onStatus && this.onStatus('escuchando');
       };
       ws.onmessage = (ev) => {
+        if (this.ws !== ws) return;
         let m; try { m = JSON.parse(ev.data); } catch { return; }
         if (m.type === 'Suggestion') { this.onSuggestion && this.onSuggestion(m); return; }
         if (m.type === 'Configured') { log('configured', JSON.stringify(m)); return; }
@@ -84,13 +88,25 @@ window.createSTT = function createSTT(tag) {
         if (m.type !== 'Results') return;
         const alt = m.channel && m.channel.alternatives && m.channel.alternatives[0];
         const t = alt && alt.transcript;
-        if (!t) return;
-        if (m.is_final) { log('final', JSON.stringify(t)); this.onFinal && this.onFinal(t); }
-        else { this.onInterim && this.onInterim(t); }
+        // Offsets are relative to the first audio sent on this socket.
+        if (t) {
+          if (m.is_final) this._resetProgress();
+          else if (t !== this._lastPartial) {
+            this._lastPartial = t;
+            this._partialAt = Date.now();
+            this._quietResults = 0;
+          }
+          const at = (offset) => this._audioStart != null && Number.isFinite(offset) && offset >= 0
+            ? new Date(Math.min(Date.now(), this._audioStart + offset * 1000)) : null;
+          const start = at(alt.words?.[0]?.start) || at(m.start);
+          if (m.is_final) this.onFinal?.(t, start, index => at(alt.words?.[index]?.start));
+          else this.onInterim?.(t, start);
+        }
         if (m.speech_final) { this.onUtterance && this.onUtterance(); }
       };
       ws.onerror = () => { console.error('[' + tag + '] ws error'); };
       ws.onclose = (e) => {
+        if (this.ws !== ws) return;
         clearInterval(this._ka);
         log('close', e.code, e.reason);
         if (this.ws !== ws || !this._want) return; // closed on purpose
@@ -114,8 +130,39 @@ window.createSTT = function createSTT(tag) {
       return false;
     },
 
+    _resetProgress() {
+      this._lastPartial = '';
+      this._partialAt = 0;
+      this._quietResults = 0;
+      this._activeAudio = 0;
+      this._finalizeAt = 0;
+    },
+
+    // The worklet reports RMS every 100 ms. Silence alone never triggers
+    // failover. Count only audible frames since the last recognition.
+    observeLevel(level) {
+      if (!this.onStall || this.ws?.readyState !== 1 || this._audioStart == null) return;
+      if (level > 0.008) {
+        this._quietResults++;
+        this._activeAudio++;
+      }
+      const stalled = this._quietResults >= 60 || this._activeAudio >= 180 ||
+        (this._lastPartial && Date.now() - this._partialAt >= 6000);
+      if (!this._finalizeAt && stalled) {
+        this._finalizeAt = Date.now();
+        this.control('Finalize');
+      }
+      if (this._finalizeAt && Date.now() - this._finalizeAt >= 4000) {
+        this._resetProgress();
+        if (stalled) this.onStall();
+      }
+    },
+
     send(int16Buffer) {
-      if (this.ws && this.ws.readyState === 1) this.ws.send(int16Buffer);
+      if (this.ws && this.ws.readyState === 1) {
+        if (this._audioStart == null) this._audioStart = Date.now();
+        this.ws.send(int16Buffer);
+      }
     },
 
     close() {
